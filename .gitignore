@@ -1,0 +1,28 @@
+# Root
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.run/
+.tools/
+node_modules/
+dist/
+build/
+target/
+.gradle/
+local.properties
+*.iml
+*.log
+.env
+server/data/
+server/logs/
+
+# Tauri
+desktop-app/src-tauri/target/
+
+# Android
+android-app/.idea/
+android-app/app/build/
+
+# Compose runtime
+deploy/volumes/

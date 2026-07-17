@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: companion-server
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3306/companion?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+  mail:
+    host: ${SPRING_MAIL_HOST:localhost}
+    port: ${SPRING_MAIL_PORT:465}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SPRING_MAIL_SMTP_AUTH:true}
+      mail.smtp.ssl.enable: ${SPRING_MAIL_SMTP_SSL_ENABLE:true}
+      mail.smtp.starttls.enable: ${SPRING_MAIL_SMTP_STARTTLS_ENABLE:false}
+      mail.smtp.starttls.required: ${SPRING_MAIL_SMTP_STARTTLS_REQUIRED:false}
+      mail.smtp.connectiontimeout: ${SPRING_MAIL_CONNECTION_TIMEOUT:10000}
+      mail.smtp.timeout: ${SPRING_MAIL_TIMEOUT:10000}
+      mail.smtp.writetimeout: ${SPRING_MAIL_WRITE_TIMEOUT:10000}
+  sql:
+    init:
+      mode: ${SPRING_SQL_INIT_MODE:never}
+      encoding: UTF-8
+
+server:
+  port: ${SERVER_PORT:8080}
+
+logging:
+  file:
+    name: ${LOG_DIR:./logs}/companion-server.log
+
+app:
+  domain: ${APP_DOMAIN:localhost}
+  upload-dir: ${UPLOAD_DIR:./uploads}
+  log-dir: ${LOG_DIR:./logs}
+  verification:
+    debug-mode: ${APP_VERIFICATION_DEBUG_MODE:true}
+    email-enabled: ${APP_VERIFICATION_EMAIL_ENABLED:false}
+    email-from: ${APP_VERIFICATION_EMAIL_FROM:}
+    sms-webhook-url: ${APP_VERIFICATION_SMS_WEBHOOK_URL:}
+    sms-webhook-token: ${APP_VERIFICATION_SMS_WEBHOOK_TOKEN:}
+
+management:
+  health:
+    mail:
+      enabled: ${APP_VERIFICATION_EMAIL_ENABLED:false}
+  endpoints:
+    web:
+      exposure:
+        include: health,info

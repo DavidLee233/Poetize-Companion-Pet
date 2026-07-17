@@ -1,0 +1,38 @@
+openapi: 3.0.3
+info:
+  title: Companion API
+  version: 0.1.0
+servers:
+  - url: /api
+paths:
+  /system/health:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+  /app/home:
+    get:
+      summary: Home summary
+      responses:
+        "200":
+          description: Home payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+components:
+  schemas:
+    ApiResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          nullable: true
