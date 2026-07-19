@@ -10,6 +10,32 @@
       </div>
     </template>
 
+    <section v-if="oauthBinding" class="oauth-binding">
+      <button type="button" class="oauth-back" @click="cancelOAuthBinding">← 返回其他登录方式</button>
+      <div class="oauth-profile">
+        <img v-if="oauthBinding.avatar" :src="oauthBinding.avatar" alt="第三方账号头像" />
+        <span v-else>{{ oauthBinding.suggestedUsername?.slice(0, 1)?.toUpperCase() }}</span>
+        <div><small>{{ oauthBinding.providerName }} 首次登录</small><strong>{{ oauthBinding.suggestedUsername }}</strong></div>
+      </div>
+      <el-alert title="首次授权需要同时绑定并验证邮箱和手机号。以后可以使用第三方账号、邮箱或手机号登录。" type="info" show-icon :closable="false" />
+      <el-form :model="oauthBindForm" label-position="top" class="oauth-bind-form">
+        <el-form-item label="绑定邮箱">
+          <el-input v-model="oauthBindForm.email" size="large" placeholder="name@example.com">
+            <template #append><el-button :disabled="oauthEmailCountdown > 0" :loading="oauthSending === 'EMAIL'" @click="sendOAuthCode('EMAIL')">{{ oauthEmailCountdown > 0 ? `${oauthEmailCountdown} 秒` : "获取验证码" }}</el-button></template>
+          </el-input>
+        </el-form-item>
+        <el-form-item label="邮箱验证码"><el-input v-model="oauthBindForm.emailCode" size="large" maxlength="6" placeholder="6 位邮箱验证码" /></el-form-item>
+        <el-form-item label="绑定手机号">
+          <el-input v-model="oauthBindForm.phoneNumber" size="large" maxlength="11" placeholder="请输入 11 位手机号">
+            <template #append><el-button :disabled="oauthPhoneCountdown > 0" :loading="oauthSending === 'SMS'" @click="sendOAuthCode('SMS')">{{ oauthPhoneCountdown > 0 ? `${oauthPhoneCountdown} 秒` : "获取验证码" }}</el-button></template>
+          </el-input>
+        </el-form-item>
+        <el-form-item label="短信验证码"><el-input v-model="oauthBindForm.phoneCode" size="large" maxlength="6" placeholder="6 位短信验证码" /></el-form-item>
+        <el-button type="primary" size="large" class="full-width" :loading="oauthRegistering" @click="finishOAuthRegistration">完成绑定并登录</el-button>
+      </el-form>
+    </section>
+
+    <template v-else>
     <div class="mode-switch">
       <button :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
       <button :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
@@ -47,6 +73,16 @@
           验证码登录
         </el-button>
       </el-form>
+
+      <div class="oauth-divider"><span>或使用第三方账号继续</span></div>
+      <div class="oauth-providers">
+        <el-tooltip v-for="provider in oauthProviderOptions" :key="provider.code" :content="provider.enabled ? `使用 ${provider.label} 登录` : `${provider.label} 尚未在后台启用`" placement="top">
+          <button type="button" class="oauth-provider" :class="[`oauth-${provider.code.toLowerCase()}`, { disabled: !provider.enabled }]" :disabled="oauthWorking" @click="beginOAuth(provider)">
+            <span class="oauth-icon"><svg v-if="provider.code === 'GITHUB'" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .7A11.5 11.5 0 0 0 8.36 23.1c.58.1.79-.25.79-.56v-2.24c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.2 1.78 1.2 1.04 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.74-1.56-2.57-.29-5.27-1.28-5.27-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.47.11-3.05 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.2-1.5 3.16-1.18 3.16-1.18.63 1.58.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.71 5.38-5.29 5.67.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z"/></svg><b v-else>{{ provider.mark }}</b></span>
+            <small>{{ provider.label }}</small>
+          </button>
+        </el-tooltip>
+      </div>
     </template>
 
     <el-form v-else-if="mode === 'register'" :model="registerForm" label-position="top">
@@ -85,10 +121,8 @@
         重设密码
       </el-button>
     </el-form>
+    </template>
 
-    <el-alert v-if="debugCode" class="debug-code" type="warning" :closable="false" show-icon>
-      <template #title>开发环境验证码：<strong>{{ debugCode }}</strong>（已自动填入）</template>
-    </el-alert>
     <p class="privacy-tip">验证码 5 分钟内有效，我们不会向任何人索要你的验证码。</p>
   </el-dialog>
 </template>
@@ -171,10 +205,10 @@ export default { components: { DeliveryFields } };
 </script>
 
 <script setup>
-import { onBeforeUnmount, reactive, ref } from "vue";
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { resetPassword, sendVerificationCode } from "../api/app";
-import { loginDialogVisible, loggingIn, loginForm, submitCodeLogin, submitLogin, submitRegistration } from "../state/session";
+import { completeOAuthRegistration, fetchOAuthProviders, fetchOAuthResult, resetPassword, sendVerificationCode, startOAuthLogin } from "../api/app";
+import { acceptAuthentication, loginDialogVisible, loggingIn, loginForm, submitCodeLogin, submitLogin, submitRegistration } from "../state/session";
 
 const COMMON_EMAIL_DOMAIN_FIXES = {
   "gamil.com": "gmail.com",
@@ -193,18 +227,34 @@ const COMMON_EMAIL_DOMAIN_FIXES = {
 const mode = ref("login");
 const loginMethod = ref("password");
 const countdown = ref(0);
-const debugCode = ref("");
 const sendingCode = ref(false);
 const submittingReset = ref(false);
 const codeLoginForm = reactive({ type: "EMAIL", place: "", code: "" });
 const registerForm = reactive({ type: "EMAIL", place: "", code: "", username: "", password: "" });
 const resetForm = reactive({ type: "EMAIL", place: "", code: "", newPassword: "" });
+const oauthProviderOptions = reactive([
+  { code: "GITHUB", label: "GitHub", mark: "", enabled: false },
+  { code: "GITEE", label: "Gitee", mark: "G", enabled: false },
+  { code: "GOOGLE", label: "Gmail", mark: "G", enabled: false },
+  { code: "LINUX_DO", label: "Linux.Do", mark: "L", enabled: false }
+]);
+const oauthBinding = ref(null);
+const oauthState = ref("");
+const oauthWorking = ref(false);
+const oauthRegistering = ref(false);
+const oauthSending = ref("");
+const oauthEmailCountdown = ref(0);
+const oauthPhoneCountdown = ref(0);
+const oauthBindForm = reactive({ email: "", emailCode: "", phoneNumber: "", phoneCode: "" });
 
 let countdownTimer;
+let oauthEmailTimer;
+let oauthPhoneTimer;
+let oauthPollTimer;
+let oauthPopup;
 
 function switchMode(value) {
   mode.value = value;
-  debugCode.value = "";
   stopCountdown();
 }
 
@@ -265,10 +315,8 @@ async function sendCode(scene, form) {
       type: form.type,
       scene
     });
-    debugCode.value = result.debugCode || "";
-    if (result.debugCode) form.code = result.debugCode;
     startCountdown();
-    ElMessage.success(result.debugCode ? "开发验证码已生成" : "验证码已发送");
+    ElMessage.success(`验证码已发送至${result.type === "EMAIL" ? "邮箱" : "手机"}`);
   } catch (error) {
     ElMessage.error(error.message || "验证码发送失败");
   } finally {
@@ -358,7 +406,139 @@ async function handleResetPassword() {
   }
 }
 
-onBeforeUnmount(stopCountdown);
+async function loadOAuthProviders() {
+  try {
+    const enabled = new Set((await fetchOAuthProviders()).map(item => item.provider));
+    oauthProviderOptions.forEach(item => { item.enabled = enabled.has(item.code); });
+  } catch {
+    oauthProviderOptions.forEach(item => { item.enabled = false; });
+  }
+}
+
+async function beginOAuth(provider) {
+  if (!provider.enabled) {
+    ElMessage.info(`请先让管理员在后台配置并启用 ${provider.label} 登录`);
+    return;
+  }
+  oauthWorking.value = true;
+  try {
+    const result = await startOAuthLogin(provider.code);
+    oauthState.value = result.state;
+    oauthPopup = window.open(result.authorizationUrl, "companion-oauth", "popup=yes,width=620,height=760,left=220,top=80");
+    if (!oauthPopup) throw new Error("浏览器阻止了授权弹窗，请允许本站打开弹窗后重试");
+    stopOAuthPolling();
+    oauthPollTimer = window.setInterval(checkOAuthResult, 1200);
+  } catch (error) {
+    oauthWorking.value = false;
+    ElMessage.error(error.message || "第三方授权启动失败");
+  }
+}
+
+async function checkOAuthResult() {
+  if (!oauthState.value) return;
+  try {
+    const result = await fetchOAuthResult(oauthState.value);
+    if (result.status === "PENDING") return;
+    stopOAuthPolling();
+    oauthWorking.value = false;
+    if (result.status === "AUTHENTICATED" && result.authentication) {
+      acceptAuthentication(result.authentication);
+      oauthPopup?.close();
+      ElMessage.success(`已通过 ${result.providerName} 登录`);
+      return;
+    }
+    if (result.status === "NEEDS_BINDING") {
+      oauthBinding.value = result;
+      oauthBindForm.email = result.suggestedEmail || "";
+      oauthBindForm.emailCode = "";
+      oauthBindForm.phoneNumber = "";
+      oauthBindForm.phoneCode = "";
+      oauthPopup?.close();
+      return;
+    }
+    throw new Error(result.message || "第三方授权失败");
+  } catch (error) {
+    stopOAuthPolling();
+    oauthWorking.value = false;
+    ElMessage.error(error.message || "第三方登录结果读取失败");
+  }
+}
+
+function handleOAuthMessage(event) {
+  if (event.source !== oauthPopup || event.data?.type !== "companion-oauth-complete" || event.data?.state !== oauthState.value) return;
+  checkOAuthResult();
+}
+
+async function sendOAuthCode(type) {
+  const place = type === "EMAIL" ? oauthBindForm.email.trim() : oauthBindForm.phoneNumber.trim();
+  const valid = type === "EMAIL" ? /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(place) : /^1[3-9]\d{9}$/.test(place);
+  if (!valid) return ElMessage.warning(type === "EMAIL" ? "请输入正确的邮箱地址" : "请输入正确的手机号");
+  oauthSending.value = type;
+  try {
+    await sendVerificationCode({ place, type, scene: "REGISTER" });
+    startOAuthCountdown(type);
+    ElMessage.success(type === "EMAIL" ? "邮箱验证码已发送" : "短信验证码已发送");
+  } catch (error) { ElMessage.error(error.message || "验证码发送失败"); }
+  finally { oauthSending.value = ""; }
+}
+
+function startOAuthCountdown(type) {
+  const counter = type === "EMAIL" ? oauthEmailCountdown : oauthPhoneCountdown;
+  const oldTimer = type === "EMAIL" ? oauthEmailTimer : oauthPhoneTimer;
+  if (oldTimer) window.clearInterval(oldTimer);
+  counter.value = 60;
+  const timer = window.setInterval(() => {
+    counter.value -= 1;
+    if (counter.value <= 0) window.clearInterval(timer);
+  }, 1000);
+  if (type === "EMAIL") oauthEmailTimer = timer; else oauthPhoneTimer = timer;
+}
+
+async function finishOAuthRegistration() {
+  if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(oauthBindForm.email.trim())) return ElMessage.warning("请输入正确的邮箱地址");
+  if (!/^\d{6}$/.test(oauthBindForm.emailCode)) return ElMessage.warning("请输入 6 位邮箱验证码");
+  if (!/^1[3-9]\d{9}$/.test(oauthBindForm.phoneNumber.trim())) return ElMessage.warning("请输入正确的手机号");
+  if (!/^\d{6}$/.test(oauthBindForm.phoneCode)) return ElMessage.warning("请输入 6 位短信验证码");
+  oauthRegistering.value = true;
+  try {
+    const authentication = await completeOAuthRegistration({ state: oauthState.value, ...oauthBindForm, email: oauthBindForm.email.trim(), phoneNumber: oauthBindForm.phoneNumber.trim() });
+    acceptAuthentication(authentication);
+    oauthBinding.value = null;
+    oauthState.value = "";
+    ElMessage.success("第三方账号已关联，注册并登录成功");
+  } catch (error) { ElMessage.error(error.message || "账号绑定失败"); }
+  finally { oauthRegistering.value = false; }
+}
+
+function cancelOAuthBinding() {
+  oauthBinding.value = null;
+  oauthState.value = "";
+}
+
+function stopOAuthPolling() {
+  if (oauthPollTimer) window.clearInterval(oauthPollTimer);
+  oauthPollTimer = null;
+}
+
+onMounted(() => {
+  loadOAuthProviders();
+  window.addEventListener("message", handleOAuthMessage);
+});
+watch(loginDialogVisible, visible => {
+  if (visible) loadOAuthProviders();
+  else {
+    stopOAuthPolling();
+    oauthPopup?.close();
+    oauthWorking.value = false;
+  }
+});
+onBeforeUnmount(() => {
+  stopCountdown();
+  stopOAuthPolling();
+  if (oauthEmailTimer) window.clearInterval(oauthEmailTimer);
+  if (oauthPhoneTimer) window.clearInterval(oauthPhoneTimer);
+  window.removeEventListener("message", handleOAuthMessage);
+});
 </script>
 
 <style scoped>
@@ -444,9 +624,27 @@ onBeforeUnmount(stopCountdown);
   width: 100%;
 }
 
-.debug-code {
-  margin-top: 16px;
-}
+.oauth-divider { position:relative; margin:22px 0 15px; text-align:center; color:#9aa39f; font-size:12px; }
+.oauth-divider::before { content:""; position:absolute; left:0; right:0; top:50%; height:1px; background:#ece8df; }
+.oauth-divider span { position:relative; padding:0 12px; background:white; }
+.oauth-providers { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+.oauth-provider { display:grid; justify-items:center; gap:6px; padding:10px 4px; border:1px solid #e8e4dc; border-radius:14px; color:#52615d; background:white; cursor:pointer; transition:.2s; }
+.oauth-provider:hover:not(.disabled) { transform:translateY(-2px); border-color:#d7b397; box-shadow:0 8px 18px rgba(71,61,52,.09); }
+.oauth-provider.disabled { opacity:.42; cursor:not-allowed; }
+.oauth-icon { width:32px; height:32px; display:grid; place-items:center; border-radius:10px; font:800 17px Arial,sans-serif; }
+.oauth-icon svg { width:23px; height:23px; }
+.oauth-provider small { font-size:11px; }
+.oauth-github .oauth-icon { color:white; background:#24292f; }
+.oauth-gitee .oauth-icon { color:white; background:#c71d23; }
+.oauth-google .oauth-icon { color:#4285f4; background:conic-gradient(from -45deg,#4285f4 0 25%,#34a853 0 43%,#fbbc05 0 67%,#ea4335 0 84%,#4285f4 0); }
+.oauth-google .oauth-icon b { width:22px; height:22px; display:grid; place-items:center; border-radius:50%; background:white; }
+.oauth-linux_do .oauth-icon { color:white; background:linear-gradient(#191919 0 56%,#f1b927 56%); }
+.oauth-binding { display:grid; gap:16px; }
+.oauth-back { justify-self:start; padding:0; border:0; color:#9b633e; background:transparent; cursor:pointer; }
+.oauth-profile { display:flex; align-items:center; gap:13px; padding:14px; border-radius:17px; background:#fff7ef; }
+.oauth-profile>img,.oauth-profile>span { width:48px; height:48px; display:grid; place-items:center; object-fit:cover; border-radius:15px; color:white; background:#c56f3a; font-size:20px; font-weight:800; }
+.oauth-profile small,.oauth-profile strong { display:block; }.oauth-profile small{color:#8d9994;margin-bottom:3px}.oauth-profile strong{color:#263f39;font-size:17px}
+.oauth-bind-form { padding-top:2px; }
 
 .privacy-tip {
   margin: 18px 0 0;
@@ -476,5 +674,6 @@ onBeforeUnmount(stopCountdown);
     padding: 9px 3px;
     font-size: 12px;
   }
+  .oauth-providers { grid-template-columns:repeat(2,1fr); }
 }
 </style>

@@ -10,10 +10,10 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 @Service
@@ -35,19 +35,17 @@ public class VerificationCodeService {
             Map.entry("163.con", "163.com"));
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
-    private final VerificationCodeDeliveryService deliveryService;
-    private final boolean debugMode;
+    private final VerificationDeliveryQueueService deliveryQueueService;
     private final ConcurrentMap<String, ReentrantLock> sendLocks = new ConcurrentHashMap<>();
 
     public VerificationCodeService(
             NamedParameterJdbcTemplate jdbcTemplate,
-            VerificationCodeDeliveryService deliveryService,
-            @Value("${app.verification.debug-mode:true}") boolean debugMode) {
+            VerificationDeliveryQueueService deliveryQueueService) {
         this.jdbcTemplate = jdbcTemplate;
-        this.deliveryService = deliveryService;
-        this.debugMode = debugMode;
+        this.deliveryQueueService = deliveryQueueService;
     }
 
+    @Transactional
     public CodeDeliveryResult sendCode(SendCodeRequest request) {
         String type = normalizeType(request.type());
         String scene = normalizeScene(request.scene());
@@ -82,7 +80,7 @@ public class VerificationCodeService {
         }
 
         String code = String.valueOf(100000 + RANDOM.nextInt(900000));
-        deliveryService.deliver(type, place, code, scene, debugMode);
+        deliveryQueueService.validateConfigured(type);
         LocalDateTime expiresAt = now.plusMinutes(5);
         jdbcTemplate.update(
                 """
@@ -96,12 +94,9 @@ public class VerificationCodeService {
                         .addValue("code", code)
                         .addValue("expiresAt", expiresAt)
                         .addValue("createTime", now));
-        if (debugMode) {
-            log.info("development verification code. type={}, scene={}, place={}, code={}", type, scene, place, code);
-        } else {
-            log.info("verification code delivered. type={}, scene={}, place={}", type, scene, place);
-        }
-        return new CodeDeliveryResult(scene, type, place, debugMode ? code : null, 300);
+        deliveryQueueService.enqueue(type, place, code, scene);
+        log.info("verification code queued. type={}, scene={}, place={}", type, scene, maskPlace(place, type));
+        return new CodeDeliveryResult(scene, type, place, 300);
     }
 
     public void verifyCode(String place, String scene, String code) {
@@ -135,6 +130,14 @@ public class VerificationCodeService {
             throw new ApiException("验证码类型仅支持 EMAIL 或 SMS");
         }
         return normalized;
+    }
+
+    private String maskPlace(String place, String type) {
+        if ("EMAIL".equals(type)) {
+            int separator = place.indexOf('@');
+            return separator > 1 ? place.charAt(0) + "***" + place.substring(separator) : "***";
+        }
+        return place.length() >= 7 ? place.substring(0, 3) + "****" + place.substring(place.length() - 4) : "***";
     }
 
     private String normalizeScene(String scene) {

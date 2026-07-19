@@ -1,31 +1,38 @@
 # RULES
 
-## 技术与架构限制
+## Stack And Architecture Restrictions
 
-1. 禁止引入与既定技术栈冲突的前端或桌面方案。
-2. 禁止使用 Electron 作为 Windows 客户端方案。
-3. 禁止继续堆叠 Vue2 正式页面，新前端统一使用 Vue3。
-4. 禁止在接口未定稿前多端各自随意开发。
-5. 禁止首期引入微服务、Kafka、Elasticsearch、复杂编排体系。
+1. Do not introduce frontend or desktop solutions that conflict with the approved stack.
+2. Do not use Electron for the Windows client.
+3. Do not add new Vue2 production pages. All new frontend work must use Vue3.
+4. Do not let multiple clients implement unstable APIs independently before the contracts are settled.
+5. Do not introduce microservices, Kafka, Elasticsearch, or complex orchestration in phase one.
 
-## 配置与安全限制
+## Encoding And Text Restrictions
 
-1. 禁止把生产配置、数据库连接、短信邮件密钥写死进代码。
-2. 禁止前端写死生产 API 地址，必须通过环境变量或反向代理配置。
-3. 禁止会员逻辑只靠前端显隐判断，必须由后端鉴权决定。
-4. 禁止后台直接裸露杂乱公网端口，必须统一走 Nginx 入口。
-5. 禁止忽略管理员侧安全控制，至少保留限流、角色隔离和审计扩展位。
+1. Do not introduce any garbled text in frontend, backend, scripts, SQL, config, or documentation files.
+2. Do not commit mojibake, broken transcoding output, unreadable placeholder characters, or damaged multilingual text.
+3. Use UTF-8 as the default encoding for source code, config, scripts, SQL, and Markdown files.
+4. After changing Chinese copy, comments, API error messages, or seed data, verify that the text still renders correctly before continuing.
 
-## 存储与部署限制
+## Configuration And Security Restrictions
 
-1. 禁止上传文件落在容器临时层，必须走挂载卷。
-2. 禁止遗漏数据库迁移、备份、恢复方案。
-3. 禁止将路径写死为开发机目录。
-4. 禁止新增无法 Docker 化的运行依赖。
-5. 禁止共享接口文档缺失后继续推进多端联调。
+1. Do not hardcode production configuration, database connections, mail secrets, or SMS secrets in source code.
+2. Do not hardcode production API addresses in the frontend. Use environment variables or reverse proxy configuration.
+3. Do not enforce membership logic only through frontend visibility checks. Backend authorization must decide access.
+4. Do not expose random public ports for Web, admin, or API services. Use a unified Nginx entry.
+5. Do not skip admin-side security controls. Leave room for rate limiting, role isolation, and auditing.
 
-## 仓库管理限制
+## Storage And Deployment Restrictions
 
-1. 禁止在单仓内放置无说明的重复实现或同功能多套代码。
-2. 禁止跨模块复制粘贴公共逻辑，公共能力必须沉淀。
-3. 接口变更后必须同步更新文档与受影响模块。
+1. Do not store uploads in a container temporary layer. Use mounted volumes.
+2. Do not move forward without a database migration, backup, and restore path.
+3. Do not hardcode local machine paths into runtime behavior.
+4. Do not add runtime dependencies that cannot be containerized with Docker.
+5. Do not continue multi-client integration work when shared API documentation is missing.
+
+## Repository Restrictions
+
+1. Do not keep unexplained duplicate implementations or multiple code paths for the same feature in the monorepo.
+2. Do not copy and paste shared logic across modules when it should be extracted.
+3. Update documentation and all affected modules when an API contract changes.

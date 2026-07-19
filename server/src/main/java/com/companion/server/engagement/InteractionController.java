@@ -28,6 +28,12 @@ public class InteractionController {
     }
 
     @RequireLogin
+    @PostMapping("/photos/{id}/like")
+    public ApiResponse<ToggleLikeResponse> togglePhotoLike(@PathVariable("id") Long id) {
+        return ApiResponse.ok(interactionService.togglePhotoLike(id, AuthContext.getCurrentUserId()));
+    }
+
+    @RequireLogin
     @PostMapping("/articles/{id}/reactions")
     public ApiResponse<List<ArticleReactionSummary>> toggleArticleReaction(
             @PathVariable("id") Long id,

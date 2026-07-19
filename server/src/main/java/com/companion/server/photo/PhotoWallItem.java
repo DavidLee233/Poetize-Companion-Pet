@@ -12,6 +12,9 @@ public record PhotoWallItem(
         String auditStatus,
         Boolean visibleStatus,
         Long fileSize,
+        Integer likeCount,
+        Boolean likedByCurrentUser,
+        Integer commentCount,
         LocalDateTime createTime,
         boolean ownedByCurrentUser) {
 }

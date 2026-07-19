@@ -1,18 +1,20 @@
 package com.companion.server.photo;
 
 import com.companion.server.api.ApiException;
+import com.companion.server.comment.CommentRepository;
 import com.companion.server.common.PageRequest;
 import com.companion.server.common.PageResponse;
+import com.companion.server.engagement.InteractionService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -23,12 +25,18 @@ public class PhotoWallService {
     private static final DateTimeFormatter DIRECTORY_FORMATTER = DateTimeFormatter.ofPattern("yyyyMM");
 
     private final PhotoWallRepository photoWallRepository;
+    private final InteractionService interactionService;
+    private final CommentRepository commentRepository;
     private final Path uploadDir;
 
     public PhotoWallService(
             PhotoWallRepository photoWallRepository,
+            InteractionService interactionService,
+            CommentRepository commentRepository,
             @Value("${app.upload-dir:./uploads}") String uploadDir) {
         this.photoWallRepository = photoWallRepository;
+        this.interactionService = interactionService;
+        this.commentRepository = commentRepository;
         this.uploadDir = Path.of(uploadDir).toAbsolutePath().normalize();
     }
 
@@ -41,11 +49,28 @@ public class PhotoWallService {
                 data.records().stream().map(item -> toView(item, currentUserId)).toList());
     }
 
-    public List<PhotoWallItem> listMine(Long userId) {
-        return photoWallRepository.listMine(userId).stream().map(item -> toView(item, userId)).toList();
+    public PhotoWallItem getPublic(Long id, Long currentUserId) {
+        PhotoWallEntity entity = photoWallRepository.findById(id).orElseThrow(() -> new ApiException("照片不存在"));
+        if (!"APPROVED".equalsIgnoreCase(entity.auditStatus()) || !Boolean.TRUE.equals(entity.visibleStatus())) {
+            throw new ApiException("当前照片暂不可查看");
+        }
+        return toView(entity, currentUserId);
     }
 
-    public PhotoWallItem upload(Long userId, MultipartFile file, String description) {
+    public PageResponse<PhotoWallItem> listAdmin(Integer page, Integer size, String auditStatus, String search) {
+        String normalizedStatus = normalizeAuditStatus(auditStatus, true);
+        PageResponse<PhotoWallEntity> data = photoWallRepository.listAdmin(
+                new PageRequest(page, size),
+                normalizedStatus,
+                StringUtils.hasText(search) ? search.trim() : null);
+        return new PageResponse<>(
+                data.page(),
+                data.size(),
+                data.total(),
+                data.records().stream().map(item -> toView(item, null)).toList());
+    }
+
+    public PhotoWallItem uploadByAdmin(Long userId, MultipartFile file, String description) {
         if (file == null || file.isEmpty()) {
             throw new ApiException("请先选择一张图片");
         }
@@ -53,13 +78,16 @@ public class PhotoWallService {
             throw new ApiException("仅支持上传图片文件");
         }
         if (file.getSize() > MAX_FILE_SIZE) {
-            throw new ApiException("图片不能超过 10MB");
+            throw new ApiException("图片大小不能超过 10MB");
         }
         String sanitizedDescription = description == null ? "" : description.trim();
         if (sanitizedDescription.length() > 500) {
             throw new ApiException("图片说明不能超过 500 个字符");
         }
-        String originalName = StringUtils.hasText(file.getOriginalFilename()) ? Path.of(file.getOriginalFilename()).getFileName().toString() : "photo";
+
+        String originalName = StringUtils.hasText(file.getOriginalFilename())
+                ? Path.of(file.getOriginalFilename()).getFileName().toString()
+                : "photo";
         String extension = detectExtension(originalName, file.getContentType());
         String directory = "photos/" + LocalDateTime.now().format(DIRECTORY_FORMATTER);
         Path targetDirectory = uploadDir.resolve(directory);
@@ -67,35 +95,19 @@ public class PhotoWallService {
         if (!targetFile.startsWith(uploadDir)) {
             throw new ApiException("上传路径非法");
         }
+
         try {
             Files.createDirectories(targetDirectory);
             file.transferTo(targetFile);
         } catch (IOException exception) {
             throw new ApiException("图片保存失败，请稍后重试");
         }
+
         String photoUrl = "/uploads/" + uploadDir.relativize(targetFile).toString().replace('\\', '/');
         Long id = photoWallRepository.insert(userId, originalName, photoUrl, sanitizedDescription, file.getSize());
         return photoWallRepository.findById(id)
                 .map(item -> toView(item, userId))
                 .orElseThrow(() -> new ApiException("图片上传后读取失败"));
-    }
-
-    public void deleteOwnPhoto(Long id, Long userId) {
-        PhotoWallEntity entity = photoWallRepository.findById(id).orElseThrow(() -> new ApiException("照片不存在"));
-        if (!entity.userId().equals(userId)) {
-            throw new ApiException("只能删除自己的照片");
-        }
-        deletePhoto(entity);
-    }
-
-    public PageResponse<PhotoWallItem> listAdmin(Integer page, Integer size, String auditStatus, String search) {
-        String normalizedStatus = normalizeAuditStatus(auditStatus, true);
-        PageResponse<PhotoWallEntity> data = photoWallRepository.listAdmin(new PageRequest(page, size), normalizedStatus, StringUtils.hasText(search) ? search.trim() : null);
-        return new PageResponse<>(
-                data.page(),
-                data.size(),
-                data.total(),
-                data.records().stream().map(item -> toView(item, null)).toList());
     }
 
     public PhotoWallItem updateAudit(Long id, UpdatePhotoAuditRequest request) {
@@ -107,12 +119,11 @@ public class PhotoWallService {
                 .orElseThrow(() -> new ApiException("照片更新失败"));
     }
 
+    @Transactional
     public void deleteAdminPhoto(Long id) {
         PhotoWallEntity entity = photoWallRepository.findById(id).orElseThrow(() -> new ApiException("照片不存在"));
-        deletePhoto(entity);
-    }
-
-    private void deletePhoto(PhotoWallEntity entity) {
+        commentRepository.deleteBySource(entity.id(), "PHOTO");
+        interactionService.deletePhotoLikes(entity.id());
         photoWallRepository.deleteById(entity.id());
         deletePhysicalFile(entity.photoUrl());
     }
@@ -173,6 +184,9 @@ public class PhotoWallService {
                 entity.auditStatus(),
                 entity.visibleStatus(),
                 entity.fileSize(),
+                interactionService.countPhotoLikes(entity.id()),
+                interactionService.hasPhotoLike(entity.id(), currentUserId),
+                commentRepository.countBySource(entity.id(), "PHOTO"),
                 entity.createTime(),
                 currentUserId != null && currentUserId.equals(entity.userId()));
     }

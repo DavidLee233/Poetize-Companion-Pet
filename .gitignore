@@ -16,6 +16,9 @@ local.properties
 .env
 server/data/
 server/logs/
+server/uploads/
+server/maven-public-settings.xml
+server/scripts/run-server-public.bat
 
 # Tauri
 desktop-app/src-tauri/target/

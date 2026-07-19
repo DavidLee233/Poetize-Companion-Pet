@@ -61,4 +61,10 @@ public class UserSessionService {
                 "delete from user_session where access_token = :token",
                 new MapSqlParameterSource("token", token));
     }
+
+    public void revokeAll(Long userId) {
+        jdbcTemplate.update(
+                "delete from user_session where user_id = :userId",
+                new MapSqlParameterSource("userId", userId));
+    }
 }

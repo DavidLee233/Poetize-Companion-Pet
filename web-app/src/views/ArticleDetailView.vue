@@ -20,9 +20,22 @@
               </p>
             </div>
             <div class="header-actions">
+              <el-popover placement="bottom-end" :width="390" trigger="hover" popper-class="article-reward-popover">
+                <template #reference><el-button class="reward-button" round>🧧 打赏支持</el-button></template>
+                <div class="reward-panel">
+                  <div class="reward-heading"><strong>感谢支持小李 pet</strong><span>请使用支付宝或微信扫码</span></div>
+                  <div class="reward-channels">
+                    <figure v-for="channel in rewardChannels" :key="channel.name">
+                      <img :src="channel.image" :alt="`${channel.name}收款码`" />
+                      <figcaption>{{ channel.icon }} {{ channel.name }}</figcaption>
+                    </figure>
+                  </div>
+                  <p>你的支持会让社区继续温暖地运转。</p>
+                </div>
+              </el-popover>
               <el-button round @click="router.push({ name: 'home' })">返回列表</el-button>
               <el-button round type="primary" :plain="!article.likedByCurrentUser" @click="handleArticleLike">
-                👍 点赞 {{ formatCount(article.likeCount) }}
+                点赞 {{ formatCount(article.likeCount) }}
               </el-button>
             </div>
           </header>
@@ -67,18 +80,6 @@
         </div>
       </article>
 
-      <aside class="article-side">
-        <div class="side-card">
-          <strong>互动提醒</strong>
-          <p>评论支持回复、点赞和表情插入。未登录时点击互动按钮会自动唤起登录框。</p>
-        </div>
-        <div class="side-card">
-          <strong>文章信息</strong>
-          <p>作者：{{ article.username }}</p>
-          <p>发布时间：{{ formatDateTime(article.createTime) }}</p>
-          <p>最近更新：{{ formatDateTime(article.updateTime) }}</p>
-        </div>
-      </aside>
     </section>
 
     <section v-if="article" class="comment-section">
@@ -100,7 +101,7 @@
           type="textarea"
           :rows="4"
           resize="none"
-          placeholder="聊聊你的想法，也可以插入表情让氛围更轻松。"
+          placeholder="聊聊你的想法，也可以插入表情让气氛更轻松。"
         />
         <div class="emoji-row">
           <button v-for="emoji in commentEmojis" :key="emoji" class="emoji-btn" @click="appendEmoji(emoji)">
@@ -114,9 +115,9 @@
       </div>
 
       <div class="comment-list">
-        <article v-for="comment in comments" :key="comment.id" class="comment-card">
+        <article v-for="comment in comments" :id="`comment-${comment.id}`" :key="comment.id" class="comment-card">
           <div class="comment-main">
-            <div class="avatar-dot">{{ comment.username?.slice(0, 1) }}</div>
+            <div class="avatar-dot">{{ comment.username?.slice(0, 1) || "游" }}</div>
             <div class="comment-body">
               <div class="comment-top">
                 <strong>{{ comment.username }}</strong>
@@ -126,23 +127,25 @@
               <div class="comment-actions">
                 <el-button link type="primary" @click="startReply(comment)">回复</el-button>
                 <el-button link :type="comment.likedByCurrentUser ? 'danger' : 'info'" @click="handleCommentLike(comment)">
-                  👍 {{ formatCount(comment.likeCount) }}
+                  点赞 {{ formatCount(comment.likeCount) }}
                 </el-button>
+                <el-button v-if="user?.id === comment.userId" link type="danger" @click="handleDeleteComment(comment)">删除</el-button>
               </div>
 
               <div v-if="comment.childComments?.length" class="reply-list">
-                <div v-for="reply in comment.childComments" :key="reply.id" class="reply-card">
+                <div v-for="reply in comment.childComments" :id="`comment-${reply.id}`" :key="reply.id" class="reply-card">
                   <div class="reply-top">
                     <strong>{{ reply.username }}</strong>
-                    <span>回复 {{ reply.parentUsername || comment.username }}</span>
-                    <time>{{ formatDateTime(reply.createTime) }}</time>
+                    <span>&nbsp;回复 {{ reply.parentUsername || comment.username }}</span>
+                    <time>&nbsp;{{ formatDateTime(reply.createTime) }}</time>
                   </div>
                   <p class="reply-content">{{ reply.commentContent }}</p>
                   <div class="comment-actions">
                     <el-button link type="primary" @click="startReply(reply, comment)">继续回复</el-button>
                     <el-button link :type="reply.likedByCurrentUser ? 'danger' : 'info'" @click="handleCommentLike(reply)">
-                      👍 {{ formatCount(reply.likeCount) }}
+                      点赞 {{ formatCount(reply.likeCount) }}
                     </el-button>
+                    <el-button v-if="user?.id === reply.userId" link type="danger" @click="handleDeleteComment(reply)">删除</el-button>
                   </div>
                 </div>
               </div>
@@ -167,11 +170,12 @@
 
 <script setup>
 import MarkdownIt from "markdown-it";
-import { ElMessage } from "element-plus";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   createComment,
+  deleteComment,
   fetchArticleDetail,
   fetchComments,
   toggleArticleLike,
@@ -206,13 +210,17 @@ const commentForm = reactive({
   content: ""
 });
 
-const commentEmojis = ["🙂", "😄", "🤔", "👏", "✨", "🐾", "🎵", "🔥"];
+const commentEmojis = ["😀", "🥹", "😍", "👏", "✨", "🔥", "📚", "🫶"];
 const reactionOptions = [
   { type: "LIKE", emoji: "👍", label: "赞同" },
   { type: "LOVE", emoji: "❤️", label: "喜欢" },
   { type: "LAUGH", emoji: "😄", label: "有趣" },
   { type: "WOW", emoji: "😮", label: "惊喜" },
-  { type: "HUG", emoji: "🤝", label: "抱抱" }
+  { type: "HUG", emoji: "🫶", label: "抱抱" }
+];
+const rewardChannels = [
+  { name: "支付宝", icon: "支", image: "/payment/alipay-qr.svg" },
+  { name: "微信", icon: "微", image: "/payment/wechat-qr.svg" }
 ];
 
 const renderedArticleHtml = computed(() => {
@@ -235,12 +243,12 @@ function ensureLogin() {
 }
 
 function reactionCount(type) {
-  const item = article.value?.reactionSummary?.find((entry) => entry.reactionType === type);
+  const item = article.value?.reactionSummary?.find(entry => entry.reactionType === type);
   return item?.count || 0;
 }
 
 function hasCurrentReaction(type) {
-  return !!article.value?.reactionSummary?.find((entry) => entry.reactionType === type && entry.reactedByCurrentUser);
+  return !!article.value?.reactionSummary?.find(entry => entry.reactionType === type && entry.reactedByCurrentUser);
 }
 
 async function loadArticle() {
@@ -263,10 +271,10 @@ async function loadComments(page = commentsPage.page) {
       page: commentsPage.page,
       size: commentsPage.size
     });
-    comments.value = data.records;
-    commentsPage.total = data.total;
+    comments.value = data.records || [];
+    commentsPage.total = data.total || 0;
     if (article.value) {
-      article.value.commentCount = data.total;
+      article.value.commentCount = data.total || 0;
     }
   } catch (error) {
     ElMessage.error(error.message || "评论加载失败");
@@ -275,6 +283,14 @@ async function loadComments(page = commentsPage.page) {
 
 async function refreshPage() {
   await Promise.all([loadArticle(), loadComments(1)]);
+  await scrollToTargetComment();
+}
+
+async function scrollToTargetComment() {
+  const commentId = Number(route.query.comment);
+  if (!commentId) return;
+  await nextTick();
+  document.getElementById(`comment-${commentId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 async function handleArticleLike() {
@@ -286,7 +302,7 @@ async function handleArticleLike() {
     article.value.likeCount = data.likeCount;
     article.value.likedByCurrentUser = data.liked;
   } catch (error) {
-    ElMessage.error(error.message || "点赞失败");
+    ElMessage.error(error.message || "文章点赞失败");
   }
 }
 
@@ -358,6 +374,23 @@ async function handleCommentLike(target) {
   }
 }
 
+async function handleDeleteComment(target) {
+  try {
+    await ElMessageBox.confirm(
+      target.childComments?.length ? "删除后，此评论下的全部回复也会被永久删除。是否继续？" : "此评论将被永久删除。是否继续？",
+      "删除评论",
+      { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" }
+    );
+    await deleteComment(target.id);
+    await loadComments(commentsPage.page);
+    if (!comments.value.length && commentsPage.page > 1) await loadComments(commentsPage.page - 1);
+    ElMessage.success("评论已删除");
+  } catch (error) {
+    if (error === "cancel" || error === "close") return;
+    ElMessage.error(error.message || "评论删除失败");
+  }
+}
+
 watch(
   () => route.params.id,
   async () => {
@@ -366,6 +399,8 @@ watch(
     await refreshPage();
   }
 );
+
+watch(() => route.query.comment, scrollToTargetComment);
 
 onMounted(async () => {
   await initializeSession();
@@ -380,13 +415,12 @@ onMounted(async () => {
 }
 
 .article-layout {
-  display: grid;
-  gap: 20px;
-  grid-template-columns: minmax(0, 1.65fr) minmax(280px, 0.75fr);
+  display: block;
 }
 
+.article-main { min-width: 0; width: 100%; }
+
 .article-shell,
-.side-card,
 .composer-card,
 .comment-card {
   background: rgba(255, 255, 255, 0.92);
@@ -396,16 +430,68 @@ onMounted(async () => {
 
 .article-shell {
   padding: 32px;
+  width: 100%;
+  overflow: hidden;
 }
+
+.markdown-body { max-width: 100%; overflow-wrap: anywhere; line-height: 1.85; }
+.markdown-body :deep(img), .markdown-body :deep(video) { display: block; max-width: 100%; height: auto; margin: 20px auto; }
+.markdown-body :deep(pre) {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 22px 24px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 16px;
+  background:
+    linear-gradient(rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    radial-gradient(circle at 100% 0, rgba(59, 130, 246, 0.2), transparent 38%),
+    linear-gradient(145deg, #071426 0%, #0b1d35 58%, #102a46 100%);
+  background-size: 24px 24px, 24px 24px, auto, auto;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 34px rgba(15, 23, 42, 0.18);
+  color: #d9f5ff;
+  line-height: 1.75;
+  scrollbar-color: #38bdf8 #0b1d35;
+}
+.markdown-body :deep(pre code) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  text-shadow: 0 0 12px rgba(125, 211, 252, 0.12);
+}
+.markdown-body :deep(pre::-webkit-scrollbar) { height: 10px; }
+.markdown-body :deep(pre::-webkit-scrollbar-track) { background: rgba(7, 20, 38, 0.9); }
+.markdown-body :deep(pre::-webkit-scrollbar-thumb) {
+  border: 3px solid #0b1d35;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22d3ee, #6366f1);
+}
+.markdown-body :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 
 .crumb-row {
   margin-bottom: 20px;
 }
 
-.article-header {
+.article-header,
+.comment-header,
+.composer-actions,
+.comment-top {
   display: flex;
   justify-content: space-between;
   gap: 20px;
+}
+
+.reply-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 0;
+  flex-wrap: wrap;
 }
 
 .title-wrap h1 {
@@ -418,54 +504,71 @@ onMounted(async () => {
 .comment-eyebrow {
   margin: 0;
   text-transform: uppercase;
-  letter-spacing: 0.18em;
-  color: #c26a18;
+  letter-spacing: 0.2em;
+  color: #b45309;
 }
 
 .article-intro {
-  margin: 14px 0 0;
   color: #64748b;
   line-height: 1.8;
 }
 
 .header-actions {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
 }
+
+.reward-button { color: #a94817; border-color: #efc7ae; background: linear-gradient(135deg,#fff8ed,#fff0e3); }
+:global(.article-reward-popover) { border-radius: 20px !important; padding: 18px !important; }
+.reward-heading { display: flex; flex-direction: column; gap: 4px; color: #183d35; }.reward-heading span { color: #839089; font-size: 13px; }
+.reward-channels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }.reward-channels figure { margin: 0; padding: 10px; border-radius: 14px; text-align: center; background: #faf7f2; }.reward-channels img { display: block; width: 138px; max-width: 100%; aspect-ratio: 1; margin: auto; border-radius: 9px; object-fit: cover; }.reward-channels figcaption { margin-top: 7px; font-weight: 700; }.reward-panel > p { margin: 12px 0 0; color: #9a8c82; font-size: 11px; text-align: center; }
 
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
-  margin: 28px 0;
+  margin: 30px 0;
 }
 
 .meta-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   padding: 18px;
   border-radius: 20px;
-  background: linear-gradient(135deg, #fff9f3 0%, #f8fbff 100%);
-  border: 1px solid rgba(194, 106, 24, 0.12);
+  background: #f8fafc;
+}
+
+.meta-item strong,
+.meta-item span {
+  display: block;
+}
+
+.meta-item strong {
+  margin-bottom: 8px;
+  color: #0f172a;
+}
+
+.meta-item span {
+  color: #475569;
 }
 
 .reaction-panel {
-  display: grid;
-  gap: 12px;
-  margin-bottom: 26px;
+  padding: 18px;
+  border-radius: 22px;
+  background: #fff7ed;
+  margin-bottom: 28px;
 }
 
 .reaction-title {
-  font-weight: 700;
-  color: #334155;
+  display: block;
+  margin-bottom: 12px;
+  color: #9a3412;
+  font-weight: 600;
 }
 
 .reaction-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
 }
 
 .reaction-chip {
@@ -473,219 +576,111 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
   border-radius: 999px;
-  background: #ffffff;
+  border: 1px solid #fed7aa;
+  background: white;
   cursor: pointer;
-  transition: 0.2s ease;
 }
 
 .reaction-chip.active {
-  border-color: #f59e0b;
-  background: #fff7ed;
-  color: #b45309;
-}
-
-.markdown-body {
-  line-height: 1.88;
-  color: #334155;
-  word-break: break-word;
-}
-
-.markdown-body :deep(h1),
-.markdown-body :deep(h2),
-.markdown-body :deep(h3),
-.markdown-body :deep(h4) {
-  margin-top: 1.4em;
-  margin-bottom: 0.6em;
-  color: #0f172a;
-}
-
-.markdown-body :deep(p),
-.markdown-body :deep(ul),
-.markdown-body :deep(ol),
-.markdown-body :deep(pre),
-.markdown-body :deep(blockquote) {
-  margin: 0 0 1em;
-}
-
-.markdown-body :deep(pre) {
-  overflow-x: auto;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: #0f172a;
-  color: #e2e8f0;
-}
-
-.markdown-body :deep(code) {
-  font-family: Consolas, "Courier New", monospace;
-}
-
-.markdown-body :deep(:not(pre) > code) {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: #f3f4f6;
-  color: #b45309;
-}
-
-.markdown-body :deep(img) {
-  max-width: 100%;
-  border-radius: 16px;
-}
-
-.article-side {
-  display: grid;
-  gap: 16px;
-  align-content: start;
-}
-
-.side-card {
-  padding: 22px;
-}
-
-.side-card p {
-  margin: 10px 0 0;
-  color: #64748b;
-  line-height: 1.75;
+  border-color: #fb923c;
+  background: #ffedd5;
 }
 
 .comment-section {
   display: grid;
-  gap: 20px;
+  gap: 18px;
 }
 
-.comment-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: end;
-  gap: 12px;
-}
-
-.comment-header h2 {
-  margin: 8px 0 0;
-  font-size: 32px;
-}
-
-.composer-card {
-  padding: 24px;
-}
-
-.composer-head,
-.composer-actions,
-.comment-top,
-.reply-top,
-.comment-main {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.composer-card,
+.comment-card {
+  padding: 22px;
 }
 
 .composer-head {
+  display: flex;
   align-items: center;
-  margin-bottom: 14px;
+  justify-content: space-between;
+  margin-bottom: 12px;
 }
 
 .emoji-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 14px;
+  margin: 12px 0 14px;
 }
 
 .emoji-btn {
-  border: 0;
-  border-radius: 12px;
-  background: #fff7ed;
-  padding: 8px 10px;
+  border: 1px solid #ead6c7;
+  background: #fff;
+  border-radius: 999px;
+  padding: 8px 12px;
   cursor: pointer;
 }
 
-.composer-actions {
-  align-items: center;
-  margin-top: 16px;
-}
-
-.comment-list {
-  display: grid;
-  gap: 18px;
-}
-
-.comment-card {
-  padding: 22px;
-}
-
 .comment-main {
-  align-items: flex-start;
+  display: flex;
+  gap: 14px;
 }
 
 .avatar-dot {
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #fed7aa 0%, #bfdbfe 100%);
-  color: #7c2d12;
+  background: linear-gradient(135deg, #fdba74, #ea580c);
+  color: white;
   font-weight: 700;
-  flex-shrink: 0;
 }
 
 .comment-body {
   flex: 1;
 }
 
-.comment-top {
-  align-items: center;
-  color: #64748b;
-}
-
 .comment-content,
 .reply-content {
-  margin: 10px 0 0;
+  margin: 10px 0;
   line-height: 1.8;
-  white-space: pre-wrap;
-  color: #1e293b;
+  color: #334155;
+}
+
+.comment-top span,
+.reply-top span,
+.reply-top time {
+  color: #94a3b8;
+  font-size: 13px;
 }
 
 .comment-actions {
   display: flex;
-  gap: 12px;
-  margin-top: 10px;
+  gap: 10px;
 }
 
 .reply-list {
   display: grid;
   gap: 12px;
-  margin-top: 16px;
+  margin-top: 14px;
 }
 
 .reply-card {
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: #fffaf5;
-  border: 1px solid rgba(194, 106, 24, 0.1);
-}
-
-.reply-top {
-  align-items: center;
-  flex-wrap: wrap;
-  color: #64748b;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fff7ed;
 }
 
 .pagination-wrap {
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
 }
 
-@media (max-width: 1080px) {
-  .article-layout {
-    grid-template-columns: 1fr;
-  }
-
+@media (max-width: 980px) {
   .article-header,
-  .header-actions,
   .comment-header,
-  .composer-actions {
+  .composer-actions,
+  .comment-top {
     flex-direction: column;
     align-items: flex-start;
   }
@@ -698,18 +693,17 @@ onMounted(async () => {
 @media (max-width: 640px) {
   .article-shell,
   .composer-card,
-  .comment-card,
-  .side-card {
-    padding: 20px;
-    border-radius: 22px;
+  .comment-card {
+    padding: 18px;
   }
 
   .meta-grid {
     grid-template-columns: 1fr;
   }
 
-  .comment-main {
-    flex-direction: column;
+  .pagination-wrap {
+    justify-content: flex-start;
+    overflow-x: auto;
   }
 }
 </style>

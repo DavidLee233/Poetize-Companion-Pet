@@ -24,6 +24,12 @@ public class InteractionRepository {
         return new ToggleLikeResponse(liked, count);
     }
 
+    public ToggleLikeResponse togglePhotoLike(Long photoId, Long userId) {
+        boolean liked = toggleUniqueRecord("photo_like_record", "photo_id", photoId, userId);
+        int count = countPhotoLikes(photoId);
+        return new ToggleLikeResponse(liked, count);
+    }
+
     public ToggleLikeResponse toggleCommentLike(Long commentId, Long userId) {
         boolean liked = toggleUniqueRecord("comment_like_record", "comment_id", commentId, userId);
         int count = countCommentLikes(commentId);
@@ -43,6 +49,13 @@ public class InteractionRepository {
             return false;
         }
         return hasUniqueRecord("comment_like_record", "comment_id", commentId, userId);
+    }
+
+    public boolean hasPhotoLike(Long photoId, Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        return hasUniqueRecord("photo_like_record", "photo_id", photoId, userId);
     }
 
     public List<ArticleReactionSummary> listArticleReactionSummary(Long articleId, Long userId) {
@@ -117,6 +130,20 @@ public class InteractionRepository {
                 new MapSqlParameterSource("articleId", articleId),
                 Integer.class);
         return count == null ? 0 : count;
+    }
+
+    public int countPhotoLikes(Long photoId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "select count(1) from photo_like_record where photo_id = :photoId",
+                new MapSqlParameterSource("photoId", photoId),
+                Integer.class);
+        return count == null ? 0 : count;
+    }
+
+    public void deletePhotoLikes(Long photoId) {
+        jdbcTemplate.update(
+                "delete from photo_like_record where photo_id = :photoId",
+                new MapSqlParameterSource("photoId", photoId));
     }
 
     private int countCommentLikes(Long commentId) {

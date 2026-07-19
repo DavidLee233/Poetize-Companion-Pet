@@ -47,12 +47,31 @@ public class CommentRepository {
         return keyHolder.getKey().longValue();
     }
 
-    public int delete(Long commentId, Long userId) {
-        return jdbcTemplate.update(
-                "delete from article_comment where id = :id and user_id = :userId",
-                new MapSqlParameterSource()
-                        .addValue("id", commentId)
-                        .addValue("userId", userId));
+    public List<Long> findDescendantIds(Long commentId) {
+        return jdbcTemplate.queryForList(
+                """
+                with recursive comment_tree as (
+                  select id from article_comment where id = :id
+                  union all
+                  select child.id from article_comment child
+                  inner join comment_tree parent on child.parent_comment_id = parent.id
+                )
+                select id from comment_tree
+                """,
+                new MapSqlParameterSource("id", commentId),
+                Long.class);
+    }
+
+    public void deleteLikes(List<Long> commentIds) {
+        if (commentIds.isEmpty()) return;
+        jdbcTemplate.update("delete from comment_like_record where comment_id in (:ids)",
+                new MapSqlParameterSource("ids", commentIds));
+    }
+
+    public int deleteAll(List<Long> commentIds) {
+        if (commentIds.isEmpty()) return 0;
+        return jdbcTemplate.update("delete from article_comment where id in (:ids)",
+                new MapSqlParameterSource("ids", commentIds));
     }
 
     public Optional<CommentRow> findById(Long commentId) {
@@ -72,6 +91,23 @@ public class CommentRepository {
                         .addValue("type", type),
                 Integer.class);
         return count == null ? 0 : count;
+    }
+
+    public void deleteBySource(Long source, String type) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("source", source)
+                .addValue("type", type);
+        jdbcTemplate.update(
+                """
+                delete from comment_like_record
+                where comment_id in (
+                  select id from article_comment where source = :source and type = :type
+                )
+                """,
+                parameters);
+        jdbcTemplate.update(
+                "delete from article_comment where source = :source and type = :type",
+                parameters);
     }
 
     public List<CommentRow> listRootComments(Long source, String type, int limit, int offset) {

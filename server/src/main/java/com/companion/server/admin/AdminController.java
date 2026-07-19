@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -86,6 +87,20 @@ public class AdminController {
     @PutMapping("/users/profile")
     public ApiResponse<AdminUserView> updateUserProfile(@Valid @RequestBody AdminUpdateUserProfileRequest request) {
         return ApiResponse.ok(adminService.updateUserProfile(request));
+    }
+
+    @RequireAdmin
+    @PutMapping("/users/password")
+    public ApiResponse<Void> updateUserPassword(@Valid @RequestBody AdminUpdateUserPasswordRequest request) {
+        adminService.updateUserPassword(request);
+        return ApiResponse.ok();
+    }
+
+    @RequireAdmin
+    @PutMapping("/users/{id}/password/reset")
+    public ApiResponse<Void> resetUserPassword(@PathVariable Long id) {
+        adminService.resetUserPassword(id);
+        return ApiResponse.ok();
     }
 
     @RequireAdmin
@@ -262,6 +277,14 @@ public class AdminController {
             @RequestParam(value = "auditStatus", required = false) String auditStatus,
             @RequestParam(value = "search", required = false) String search) {
         return ApiResponse.ok(photoWallService.listAdmin(page, size, auditStatus, search));
+    }
+
+    @RequireAdmin
+    @PostMapping(value = "/photos", consumes = "multipart/form-data")
+    public ApiResponse<PhotoWallItem> uploadPhoto(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "description", required = false) String description) {
+        return ApiResponse.ok(photoWallService.uploadByAdmin(AuthContext.getCurrentUserId(), file, description));
     }
 
     @RequireAdmin

@@ -1,0 +1,14 @@
+<template>
+  <div class="whack-stage">
+    <div class="status"><span>得分 <b>{{score}}</b></span><span>剩余 <b>{{remaining}}s</b></span></div>
+    <div class="holes"><button v-for="n in 9" :key="n" type="button" :class="{active:active===n}" :disabled="state!=='playing'||active!==n" @click="hit(n)"><span>{{active===n?animal:""}}</span></button></div>
+    <div v-if="state!=='playing'" class="overlay"><span>{{state==='over'?'🏆':'🌳'}}</span><h2>{{state==='over'?`抓到 ${score} 只小动物`:'森林打地鼠'}}</h2><p>20 秒内点击从树洞探头的小动物。</p><button type="button" @click="start">{{state==='over'?'再玩一次':'开始游戏'}}</button></div>
+  </div>
+</template>
+<script setup>
+import{onBeforeUnmount,ref}from"vue";const props=defineProps({config:{type:Object,required:true}});const emit=defineEmits(["finished"]);const state=ref("ready"),score=ref(0),remaining=ref(20),active=ref(0),animal=ref("🐹");const animals=["🐹","🐰","🦊","🐸"];let spawnTimer=0,countTimer=0,started=0;
+function start(){stop();state.value="playing";score.value=0;remaining.value=20;started=Date.now();spawn();countTimer=setInterval(()=>{remaining.value--;if(remaining.value<=0)finish()},1000)}function spawn(){active.value=1+Math.floor(Math.random()*9);animal.value=animals[Math.floor(Math.random()*animals.length)];const delay=Math.max(300,1000-props.config.obstacleSpeed*100);spawnTimer=setTimeout(spawn,delay)}function hit(n){if(n!==active.value)return;score.value++;active.value=0}function finish(){stop();state.value="over";active.value=0;emit("finished",{score:score.value,durationSeconds:20})}function stop(){clearTimeout(spawnTimer);clearInterval(countTimer)}onBeforeUnmount(stop);
+</script>
+<style scoped>
+.whack-stage{position:relative;min-height:460px;padding:28px;border-radius:28px;background:linear-gradient(#c7eddd,#f6e1b8)}.status{display:flex;justify-content:center;gap:14px;margin-bottom:25px}.status span{padding:8px 15px;border-radius:999px;background:rgba(255,255,255,.8);color:#60716c}.status b{color:#c66e3a}.holes{display:grid;grid-template-columns:repeat(3,110px);justify-content:center;gap:22px}.holes button{position:relative;width:110px;height:80px;overflow:hidden;border:0;border-radius:50%;background:#6e4d37;box-shadow:inset 0 12px 0 rgba(54,34,25,.25);cursor:pointer}.holes span{display:block;font-size:48px;transform:translateY(10px);animation:pop .18s}.overlay{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;border-radius:28px;background:rgba(255,255,255,.8);backdrop-filter:blur(5px)}.overlay>span{font-size:58px}.overlay h2{margin:8px}.overlay p{color:#64748b}.overlay button{padding:12px 26px;border:0;border-radius:999px;color:#fff;background:#c66e3a;font:inherit;font-weight:700;cursor:pointer}@keyframes pop{from{transform:translateY(55px)}to{transform:translateY(10px)}}@media(max-width:520px){.holes{grid-template-columns:repeat(3,82px);gap:14px}.holes button{width:82px;height:65px}}
+</style>

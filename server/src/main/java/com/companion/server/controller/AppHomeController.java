@@ -15,6 +15,6 @@ public class AppHomeController {
     public ApiResponse<Map<String, Object>> home() {
         return ApiResponse.ok(Map.of(
                 "project", "Companion",
-                "modules", List.of("auth", "blog", "photos", "music", "pet", "membership")));
+                "modules", List.of("auth", "blog", "photos", "music", "pet", "games", "membership")));
     }
 }

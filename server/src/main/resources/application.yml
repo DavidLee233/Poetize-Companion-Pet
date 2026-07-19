@@ -1,6 +1,10 @@
 spring:
   application:
     name: companion-server
+  servlet:
+    multipart:
+      max-file-size: ${SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE:100MB}
+      max-request-size: ${SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE:110MB}
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3306/companion?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai}
     username: ${SPRING_DATASOURCE_USERNAME:root}
@@ -30,6 +34,7 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
 
 logging:
   file:
@@ -37,10 +42,10 @@ logging:
 
 app:
   domain: ${APP_DOMAIN:localhost}
+  public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
   upload-dir: ${UPLOAD_DIR:./uploads}
   log-dir: ${LOG_DIR:./logs}
   verification:
-    debug-mode: ${APP_VERIFICATION_DEBUG_MODE:true}
     email-enabled: ${APP_VERIFICATION_EMAIL_ENABLED:false}
     email-from: ${APP_VERIFICATION_EMAIL_FROM:}
     sms-webhook-url: ${APP_VERIFICATION_SMS_WEBHOOK_URL:}

@@ -9,8 +9,8 @@ export const loggingIn = ref(false);
 export const sessionReady = ref(false);
 
 export const loginForm = reactive({
-  account: "Nuyoah",
-  password: "123456"
+  account: "",
+  password: ""
 });
 
 let sessionPromise;

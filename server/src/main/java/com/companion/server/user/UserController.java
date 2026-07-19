@@ -6,6 +6,8 @@ import com.companion.server.auth.RequireLogin;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.util.StringUtils;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -54,6 +56,13 @@ public class UserController {
     }
 
     @RequireLogin
+    @PutMapping("/password")
+    public ApiResponse<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        userService.changePassword(AuthContext.getCurrentUserId(), request);
+        return ApiResponse.ok();
+    }
+
+    @RequireLogin
     @PostMapping("/logout")
     public ApiResponse<Void> logout(@RequestHeader(value = "Authorization", required = false) String authorization) {
         if (StringUtils.hasText(authorization) && authorization.startsWith("Bearer ")) {
@@ -72,6 +81,12 @@ public class UserController {
     @PutMapping("/profile")
     public ApiResponse<UserProfile> updateProfile(@RequestBody UpdateProfileRequest request) {
         return ApiResponse.ok(userService.updateProfile(AuthContext.getCurrentUserId(), request));
+    }
+
+    @RequireLogin
+    @PostMapping(value = "/profile/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<UserProfile> updateAvatar(@RequestParam("file") MultipartFile file) {
+        return ApiResponse.ok(userService.updateAvatar(AuthContext.getCurrentUserId(), file));
     }
 
     @RequireLogin

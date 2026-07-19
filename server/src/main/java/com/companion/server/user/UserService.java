@@ -1,35 +1,51 @@
 package com.companion.server.user;
 
 import com.companion.server.api.ApiException;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class UserService {
 
-    private static final String DEFAULT_AVATAR = "https://api.dicebear.com/9.x/thumbs/svg?seed=companion";
+    private static final List<String> DEFAULT_AVATARS = List.of(
+            "/avatars/default-1.svg", "/avatars/default-2.svg", "/avatars/default-3.svg",
+            "/avatars/default-4.svg", "/avatars/default-5.svg", "/avatars/default-6.svg");
+    private static final long MAX_AVATAR_SIZE = 5L * 1024 * 1024;
+    private static final DateTimeFormatter UPLOAD_MONTH = DateTimeFormatter.ofPattern("yyyyMM");
     private static final String EMAIL_PATTERN = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$";
     private static final String PHONE_PATTERN = "^1[3-9]\\d{9}$";
 
     private final UserRepository userRepository;
     private final UserSessionService userSessionService;
     private final VerificationCodeService verificationCodeService;
+    private final Path uploadDir;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     public UserService(
             UserRepository userRepository,
             UserSessionService userSessionService,
-            VerificationCodeService verificationCodeService) {
+            VerificationCodeService verificationCodeService,
+            @Value("${app.upload-dir:./uploads}") String uploadDir) {
         this.userRepository = userRepository;
         this.userSessionService = userSessionService;
         this.verificationCodeService = verificationCodeService;
+        this.uploadDir = Path.of(uploadDir).toAbsolutePath().normalize();
     }
 
     @Transactional
@@ -56,7 +72,7 @@ public class UserService {
                 passwordEncoder.encode(request.password()),
                 email,
                 phoneNumber,
-                DEFAULT_AVATAR + username);
+                randomDefaultAvatar());
         UserProfile profile = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException("User creation failed"))
                 .toProfile();
@@ -109,6 +125,36 @@ public class UserService {
                 .orElseThrow(() -> new ApiException("No account is bound to this email or phone number"));
         ensureEnabled(user);
         userRepository.updatePassword(user.id(), passwordEncoder.encode(request.newPassword()));
+        userSessionService.revokeAll(user.id());
+    }
+
+    @Transactional
+    public void changePassword(Long userId, ChangePasswordRequest request) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException("用户不存在"));
+        ensureEnabled(user);
+        if (!matchesPassword(request.currentPassword(), user.passwordHash())) {
+            throw new ApiException("当前密码不正确");
+        }
+        if (matchesPassword(request.newPassword(), user.passwordHash())) {
+            throw new ApiException("新密码不能与当前密码相同");
+        }
+        updatePasswordAndRevokeSessions(user.id(), request.newPassword());
+    }
+
+    @Transactional
+    public void updatePasswordAsAdmin(Long userId, String newPassword) {
+        userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException("用户不存在"));
+        if (!StringUtils.hasText(newPassword) || newPassword.length() < 6 || newPassword.length() > 72) {
+            throw new ApiException("新密码长度必须为 6-72 位");
+        }
+        updatePasswordAndRevokeSessions(userId, newPassword);
+    }
+
+    private void updatePasswordAndRevokeSessions(Long userId, String newPassword) {
+        userRepository.updatePassword(userId, passwordEncoder.encode(newPassword));
+        userSessionService.revokeAll(userId);
     }
 
     @Transactional
@@ -128,6 +174,56 @@ public class UserService {
                 StringUtils.hasText(request.avatar()) ? request.avatar() : current.avatar(),
                 request.introduction() == null ? current.introduction() : request.introduction());
         return me(userId);
+    }
+
+    @Transactional
+    public UserProfile updateAvatar(Long userId, MultipartFile file) {
+        UserEntity current = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException("用户不存在"));
+        if (file == null || file.isEmpty()) {
+            throw new ApiException("请先选择头像图片");
+        }
+        if (file.getSize() > MAX_AVATAR_SIZE) {
+            throw new ApiException("头像图片不能超过 5MB");
+        }
+        String extension = switch (String.valueOf(file.getContentType()).toLowerCase(Locale.ROOT)) {
+            case "image/jpeg" -> ".jpg";
+            case "image/png" -> ".png";
+            case "image/webp" -> ".webp";
+            case "image/gif" -> ".gif";
+            default -> throw new ApiException("仅支持 JPG、PNG、WebP 或 GIF 图片");
+        };
+        Path directory = uploadDir.resolve("avatars").resolve(LocalDateTime.now().format(UPLOAD_MONTH)).normalize();
+        Path target = directory.resolve(UUID.randomUUID() + extension).normalize();
+        if (!target.startsWith(uploadDir)) {
+            throw new ApiException("头像上传路径非法");
+        }
+        try {
+            Files.createDirectories(directory);
+            file.transferTo(target);
+        } catch (IOException exception) {
+            throw new ApiException("头像保存失败，请稍后重试");
+        }
+
+        String avatarUrl = "/uploads/" + uploadDir.relativize(target).toString().replace('\\', '/');
+        userRepository.updateProfile(userId, current.username(), current.email(), current.phoneNumber(),
+                current.gender(), avatarUrl, current.introduction());
+        deleteOldUploadedAvatar(current.avatar());
+        return me(userId);
+    }
+
+    private String randomDefaultAvatar() {
+        return DEFAULT_AVATARS.get(ThreadLocalRandom.current().nextInt(DEFAULT_AVATARS.size()));
+    }
+
+    private void deleteOldUploadedAvatar(String avatarUrl) {
+        if (!StringUtils.hasText(avatarUrl) || !avatarUrl.startsWith("/uploads/avatars/")) return;
+        Path target = uploadDir.resolve(avatarUrl.substring("/uploads/".length())).normalize();
+        if (!target.startsWith(uploadDir)) return;
+        try {
+            Files.deleteIfExists(target);
+        } catch (IOException ignored) {
+        }
     }
 
     @Transactional

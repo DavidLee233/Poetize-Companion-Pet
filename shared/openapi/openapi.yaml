@@ -2,37 +2,1331 @@ openapi: 3.0.3
 info:
   title: Companion API
   version: 0.1.0
+  description: 公共主站与管理后台共享的 API 契约。所有响应均使用统一 ApiResponse 包装。
 servers:
   - url: /api
 paths:
   /system/health:
     get:
-      summary: Health check
+      summary: 服务健康检查
       responses:
         "200":
-          description: Healthy
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiResponse"
+          $ref: "#/components/responses/Success"
   /app/home:
     get:
-      summary: Home summary
+      summary: 获取主站首页数据
       responses:
         "200":
-          description: Home payload
+          $ref: "#/components/responses/Success"
+  /app/articles:
+    get:
+      summary: 分页获取公开文章，支持标题、正文或作者关键词搜索
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: search
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/auth/password:
+    put:
+      summary: 当前用户验证原密码后修改登录密码
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/auth/oauth/providers:
+    get:
+      summary: 获取后台已启用的第三方登录平台
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/auth/oauth/{provider}/start:
+    post:
+      summary: 创建一次 OAuth 授权状态并返回平台授权地址
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [github, gitee, google, linux-do] }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/auth/oauth/{provider}/callback:
+    get:
+      summary: 第三方平台授权码回调地址
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [github, gitee, google, linux-do] }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "200": { description: 通知授权弹窗返回主站并自动关闭的 HTML }
+  /app/auth/oauth/result:
+    get:
+      summary: 查询 OAuth 授权结果；已关联则返回本站会话，首次授权则要求绑定邮箱和手机号
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/auth/oauth/register:
+    post:
+      summary: 首次 OAuth 授权后验证邮箱和手机号、创建本地账号并绑定第三方身份
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OAuthCompleteRegistrationRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/photos:
+    get:
+      summary: 分页获取已审核且公开的照片
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: 照片分页数据
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ApiResponse"
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PhotoPage"
+  /app/photos/{id}/like:
+    post:
+      summary: 切换公开照片的点赞状态
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: 点赞后的状态和总数
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ToggleLikeResult"
+        "400":
+          description: 照片不存在、未审核或已隐藏
+  /app/photos/{id}:
+    get:
+      summary: 获取一张公开照片，用于互动消息跳转
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/music/tracks:
+    get:
+      summary: 获取所有已启用音乐
+      responses:
+        "200":
+          description: 按后台排序返回的播放列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/MusicTrack"
+  /app/pets/species:
+    get:
+      summary: 获取宠物领养图鉴、会员状态和小游戏综合积分
+      responses:
+        "200":
+          description: 用户未登录时仅返回基础图鉴状态
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PetSpeciesCatalog"
+  /app/pets/species/{code}/redeem:
+    post:
+      summary: 使用小游戏综合积分永久兑换宠物，兑换不扣除积分
+      security:
+        - BearerToken: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/pets/me:
+    get:
+      summary: 获取或初始化当前用户的宠物
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      summary: 修改当前用户宠物的名字与形态
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePetProfileRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/pets/me/interactions:
+    post:
+      summary: 与当前用户宠物互动
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [interactionType]
+              properties:
+                interactionType:
+                  type: string
+                  enum: [PET, FEED, PLAY, REST]
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/pets/me/daily-care:
+    post:
+      summary: 领取每日一次的宠物照料奖励
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/games:
+    get:
+      summary: 获取已启用的小游戏配置
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/games/leaderboard:
+    get:
+      summary: 获取小游戏排行榜，每位用户只展示个人最佳成绩一条
+      parameters:
+        - name: gameCode
+          in: query
+          required: true
+          schema: { type: string, enum: [FLAPPY, MEMORY, REACTION, WHACK, CATCH], example: FLAPPY }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/games/me/scores:
+    get:
+      summary: 获取当前用户在指定游戏中保留的最高三条成绩
+      security:
+        - BearerToken: []
+      parameters:
+        - name: gameCode
+          in: query
+          required: true
+          schema: { type: string, enum: [FLAPPY, MEMORY, REACTION, WHACK, CATCH], example: FLAPPY }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/games/scores:
+    post:
+      summary: 提交游戏成绩，并仅保留该用户在该游戏中的最高三条
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitGameScoreRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/notifications:
+    get:
+      summary: 分页获取当前用户的互动消息
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: unreadOnly
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/notifications/unread-count:
+    get:
+      summary: 获取当前用户未读互动消息数
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/notifications/{id}/read:
+    put:
+      summary: 将一条互动消息标记为已读
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/notifications/read-all:
+    put:
+      summary: 将当前用户全部互动消息标记为已读
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/memberships/plans:
+    get:
+      summary: 获取当前启用的会员方案
+      responses:
+        "200":
+          description: 会员方案列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/MembershipPlan"
+  /app/memberships/me:
+    get:
+      summary: 获取当前用户的会员有效期与后端权益
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          description: 当前会员概览；无有效会员时返回 FREE
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MembershipOverview"
+  /app/comments:
+    get:
+      summary: 分页获取文章或照片评论
+      parameters:
+        - name: source
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: type
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/CommentType"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      summary: 创建文章或照片评论
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveCommentRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/comments/{id}:
+    delete:
+      summary: 物理删除自己的评论及其全部递归回复
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/comments/{id}/like:
+    post:
+      summary: 切换评论点赞状态
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/photos:
+    get:
+      summary: 管理后台分页查询照片
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: auditStatus
+          in: query
+          schema:
+            $ref: "#/components/schemas/PhotoAuditStatus"
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      summary: 管理员上传照片
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: 最大 10MB 的图片文件
+                description:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/photos/{id}/audit:
+    put:
+      summary: 更新照片审核及展示状态
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePhotoAuditRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/photos/{id}:
+    delete:
+      summary: 删除照片及其评论、点赞记录和本地文件
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/music:
+    get:
+      summary: 管理后台分页查询音乐资源
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      summary: 上传音乐及可选封面
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audioFile, title, artist]
+              properties:
+                audioFile:
+                  type: string
+                  format: binary
+                  description: 最大 100MB，支持 MP3、WAV、OGG、M4A、AAC、FLAC
+                coverFile:
+                  type: string
+                  format: binary
+                  description: 最大 10MB 的可选封面
+                title:
+                  type: string
+                  maxLength: 128
+                artist:
+                  type: string
+                  maxLength: 128
+                album:
+                  type: string
+                  maxLength: 128
+                lyrics:
+                  type: string
+                  maxLength: 20000
+                  description: 支持带时间标签的 LRC，也支持逐行纯文本
+                durationSeconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 86400
+                sortOrder:
+                  type: integer
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/music/{id}:
+    put:
+      summary: 更新音乐信息、排序和启用状态
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMusicTrackRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      summary: 删除音乐记录、音频和封面文件
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/pets/species:
+    get:
+      summary: 获取全部宠物形态配置
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/pets/species/{code}:
+    put:
+      summary: 更新宠物形态配置
+      security:
+        - BearerToken: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePetSpeciesConfigRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/games:
+    get:
+      summary: 获取全部小游戏配置
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/games/{gameCode}:
+    put:
+      summary: 更新小游戏玩法配置
+      security:
+        - BearerToken: []
+      parameters:
+        - name: gameCode
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateGameConfigRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/games/scores:
+    get:
+      summary: 分页查询游戏成绩
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: gameCode
+          in: query
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/games/scores/{id}:
+    delete:
+      summary: 删除异常游戏成绩
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/users/password:
+    put:
+      summary: 管理员为指定用户设置新密码
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUpdateUserPasswordRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/users/{id}/password/reset:
+    put:
+      summary: 管理员将指定用户密码重置为默认值 123456
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/shop/storefront:
+    get:
+      summary: 获取发卡商城设置、公开分类、商品库存和可用支付方式
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/shop/orders:
+    post:
+      summary: 创建商品订单并返回外部支付页地址；异步验签成功后自动发卡、发送邮件和互动消息
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShopOrderRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/shop/orders/query:
+    get:
+      summary: 使用订单号、联系方式及可选查询密码查询订单
+      parameters:
+        - { name: tradeNo, in: query, required: true, schema: { type: string } }
+        - { name: contact, in: query, required: true, schema: { type: string } }
+        - { name: password, in: query, schema: { type: string } }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/shop/orders/mine:
+    get:
+      summary: 获取当前用户的商城订单
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/shop/account:
+    get:
+      summary: 获取当前用户商城资产、账单、提现和商户信息
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/shop/account/cash:
+    post:
+      summary: 从商城余额申请支付宝或微信提现
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, channel, account]
+              properties:
+                amount: { type: number, format: decimal, minimum: 1 }
+                channel: { type: string, enum: [ALIPAY, WECHAT] }
+                account: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /app/shop/payments/epay/notify:
+    get:
+      summary: 易支付兼容插件的服务端异步通知（按插件密钥验签）
+      responses:
+        "200": { description: success 或 fail 文本 }
+    post:
+      summary: 易支付兼容插件的服务端异步通知（按插件密钥验签）
+      responses:
+        "200": { description: success 或 fail 文本 }
+  /admin/shop/dashboard:
+    get:
+      summary: 获取商城订单、营收、库存、发货及提现统计
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/shop/{resource}:
+    get:
+      summary: 分页读取商城后台资源
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopResource"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - { name: search, in: query, schema: { type: string } }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      summary: 新建商城后台资源
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopResource"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/shop/{resource}/{id}:
+    put:
+      summary: 更新商城后台资源
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopResource"
+        - $ref: "#/components/parameters/ResourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    delete:
+      summary: 物理删除商城后台资源
+      security:
+        - BearerToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopResource"
+        - $ref: "#/components/parameters/ResourceId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/shop/cards/import:
+    post:
+      summary: 为指定商品批量导入卡密
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShopCardImportRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/shop/assets/images:
+    post:
+      summary: 上传商城商品封面或分类图标到统一挂载目录
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/verification-delivery:
+    get:
+      summary: 获取邮箱 SMTP 与短信 Webhook 配置（敏感字段不返回明文）
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      summary: 保存验证码发送服务配置并立即生效
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/oauth-providers:
+    get:
+      summary: 获取四个平台的 OAuth 配置（Client Secret 不返回明文）
+      security:
+        - BearerToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/oauth-providers/{provider}:
+    put:
+      summary: 保存并立即启用或停用一个第三方登录平台
+      security:
+        - BearerToken: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [github, gitee, google, linux-do] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateOAuthProviderRequest" }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /admin/verification-delivery/test:
+    post:
+      summary: 使用当前配置发送测试邮箱或短信验证码
+      security:
+        - BearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, target]
+              properties:
+                type: { type: string, enum: [EMAIL, SMS] }
+                target: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+
 components:
+  securitySchemes:
+    BearerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-token
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+    ShopResource:
+      name: resource
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [categories, products, cards, coupons, orders, payments, groups, business-levels, businesses, accounts, bills, recharges, cash, shared-stores, logs, settings]
+    ResourceId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Success:
+      description: 请求成功
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiResponse"
   schemas:
     ApiResponse:
       type: object
+      required: [code, message]
       properties:
         code:
           type: integer
+          example: 0
         message:
           type: string
+          example: OK
         data:
           nullable: true
+    ShopOrderRequest:
+      type: object
+      required: [productId, quantity, paymentMethodId, contact]
+      properties:
+        productId: { type: integer, format: int64 }
+        quantity: { type: integer, minimum: 1 }
+        paymentMethodId: { type: integer, format: int64 }
+        preselectedCardId: { type: integer, format: int64, nullable: true }
+        couponCode: { type: string, nullable: true }
+        contact: { type: string }
+        queryPassword: { type: string, nullable: true, format: password }
+        promoterUserId: { type: integer, format: int64, nullable: true }
+        widgets: { type: object, additionalProperties: true }
+    ShopCardImportRequest:
+      type: object
+      required: [productId, lines]
+      properties:
+        productId: { type: integer, format: int64 }
+        ownerUserId: { type: integer, format: int64, nullable: true }
+        lines:
+          type: array
+          minItems: 1
+          items: { type: string }
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          maxLength: 72
+          format: password
+        newPassword:
+          type: string
+          minLength: 6
+          maxLength: 72
+          format: password
+    OAuthCompleteRegistrationRequest:
+      type: object
+      required: [state, email, emailCode, phoneNumber, phoneCode]
+      properties:
+        state: { type: string, minLength: 32 }
+        email: { type: string, format: email }
+        emailCode: { type: string, pattern: '^\\d{6}$' }
+        phoneNumber: { type: string, pattern: '^1[3-9]\\d{9}$' }
+        phoneCode: { type: string, pattern: '^\\d{6}$' }
+    UpdateOAuthProviderRequest:
+      type: object
+      required: [enabled, clientId, clearClientSecret]
+      properties:
+        enabled: { type: boolean }
+        clientId: { type: string }
+        clientSecret: { type: string, format: password, description: 留空表示保持原密钥 }
+        clearClientSecret: { type: boolean }
+    AdminUpdateUserPasswordRequest:
+      type: object
+      required: [userId, newPassword]
+      properties:
+        userId:
+          type: integer
+          format: int64
+        newPassword:
+          type: string
+          minLength: 6
+          maxLength: 72
+          format: password
+    PhotoAuditStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+    CommentType:
+      type: string
+      enum: [ARTICLE, PHOTO]
+    PhotoWallItem:
+      type: object
+      required: [id, userId, username, photoName, photoUrl, auditStatus, visibleStatus, fileSize, likeCount, likedByCurrentUser, commentCount, createTime, ownedByCurrentUser]
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        username:
+          type: string
+        photoName:
+          type: string
+        photoUrl:
+          type: string
+        photoDescription:
+          type: string
+        auditStatus:
+          $ref: "#/components/schemas/PhotoAuditStatus"
+        visibleStatus:
+          type: boolean
+        fileSize:
+          type: integer
+          format: int64
+        likeCount:
+          type: integer
+        likedByCurrentUser:
+          type: boolean
+        commentCount:
+          type: integer
+        createTime:
+          type: string
+          format: date-time
+        ownedByCurrentUser:
+          type: boolean
+    PhotoPage:
+      type: object
+      required: [page, size, total, records]
+      properties:
+        page:
+          type: integer
+          format: int64
+        size:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhotoWallItem"
+    ToggleLikeResult:
+      type: object
+      required: [liked, likeCount]
+      properties:
+        liked:
+          type: boolean
+        likeCount:
+          type: integer
+    MusicTrack:
+      type: object
+      required: [id, title, artist, audioUrl, sortOrder, enabled, fileSize, createTime, updateTime]
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        artist:
+          type: string
+        album:
+          type: string
+        audioUrl:
+          type: string
+        coverUrl:
+          type: string
+          nullable: true
+        lyrics:
+          type: string
+          description: LRC 或逐行纯文本歌词
+        durationSeconds:
+          type: integer
+          nullable: true
+        sortOrder:
+          type: integer
+        enabled:
+          type: boolean
+        fileSize:
+          type: integer
+          format: int64
+        createTime:
+          type: string
+          format: date-time
+        updateTime:
+          type: string
+          format: date-time
+    UpdateMusicTrackRequest:
+      type: object
+      required: [title, artist, sortOrder, enabled]
+      properties:
+        title:
+          type: string
+          maxLength: 128
+        artist:
+          type: string
+          maxLength: 128
+        album:
+          type: string
+          maxLength: 128
+        lyrics:
+          type: string
+          maxLength: 20000
+        durationSeconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          nullable: true
+        sortOrder:
+          type: integer
+        enabled:
+          type: boolean
+    PetProfile:
+      type: object
+      required: [id, userId, petName, speciesCode, level, experience, mood, hunger, energy, createTime, updateTime]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        petName: { type: string }
+        speciesCode: { $ref: "#/components/schemas/PetSpeciesCode" }
+        level: { type: integer }
+        experience: { type: integer }
+        mood: { type: integer, minimum: 0, maximum: 100 }
+        hunger: { type: integer, minimum: 0, maximum: 100 }
+        energy: { type: integer, minimum: 0, maximum: 100 }
+        lastDailyCareDate: { type: string, format: date, nullable: true }
+        lastInteractionTime: { type: string, format: date-time, nullable: true }
+        createTime: { type: string, format: date-time }
+        updateTime: { type: string, format: date-time }
+    UpdatePetProfileRequest:
+      type: object
+      required: [petName, speciesCode]
+      properties:
+        petName: { type: string, maxLength: 32 }
+        speciesCode: { $ref: "#/components/schemas/PetSpeciesCode" }
+    PetSpeciesCode:
+      type: string
+      enum: [CAT, BUNNY, FOX, SLIME, OWL, DRAGON, PHOENIX, UNICORN, CELESTIAL_KOI]
+    PetUnlockTier:
+      type: string
+      enum: [BASIC, INTERMEDIATE, ADVANCED, PREMIUM]
+    PetSpeciesView:
+      type: object
+      required: [speciesCode, displayName, description, sortOrder, unlockTier, requiredScore, membershipOnly, unlocked, redeemable, redeemed, unlockHint]
+      properties:
+        speciesCode: { $ref: "#/components/schemas/PetSpeciesCode" }
+        displayName: { type: string }
+        description: { type: string }
+        sortOrder: { type: integer }
+        unlockTier: { $ref: "#/components/schemas/PetUnlockTier" }
+        requiredScore: { type: integer, minimum: 0 }
+        membershipOnly: { type: boolean }
+        unlocked: { type: boolean }
+        redeemable: { type: boolean }
+        redeemed: { type: boolean }
+        unlockHint: { type: string }
+    PetSpeciesCatalog:
+      type: object
+      required: [totalGameScore, member, species]
+      properties:
+        totalGameScore:
+          type: integer
+          description: 五款小游戏各自历史最高分之和
+        member: { type: boolean }
+        species:
+          type: array
+          items:
+            $ref: "#/components/schemas/PetSpeciesView"
+    UpdatePetSpeciesConfigRequest:
+      type: object
+      required: [displayName, enabled, sortOrder, unlockTier, requiredScore, membershipOnly]
+      properties:
+        displayName: { type: string, maxLength: 64 }
+        description: { type: string, maxLength: 255 }
+        enabled: { type: boolean }
+        sortOrder: { type: integer }
+        unlockTier: { $ref: "#/components/schemas/PetUnlockTier" }
+        requiredScore: { type: integer, minimum: 0 }
+        membershipOnly: { type: boolean }
+    GameConfig:
+      type: object
+      required: [gameCode, displayName, enabled, gravity, jumpStrength, obstacleSpeed, gapSize]
+      properties:
+        gameCode: { type: string, enum: [FLAPPY, MEMORY, REACTION, WHACK, CATCH], example: FLAPPY }
+        displayName: { type: string }
+        description: { type: string }
+        enabled: { type: boolean }
+        gravity: { type: integer, minimum: 10, maximum: 100 }
+        jumpStrength: { type: integer, minimum: 30, maximum: 160 }
+        obstacleSpeed: { type: integer, minimum: 1, maximum: 10 }
+        gapSize: { type: integer, minimum: 100, maximum: 260 }
+    InteractionNotification:
+      type: object
+      required: [id, recipientUserId, actorUsername, eventType, sourceType, sourceId, sourceTitle, content, read, createTime]
+      properties:
+        id: { type: integer, format: int64 }
+        recipientUserId: { type: integer, format: int64 }
+        actorUserId: { type: integer, format: int64, nullable: true, description: 系统通知为空 }
+        actorUsername: { type: string }
+        eventType: { type: string, enum: [ARTICLE_LIKE, PHOTO_LIKE, ARTICLE_COMMENT, PHOTO_COMMENT, COMMENT_REPLY, SHOP_ORDER_PAID] }
+        sourceType: { type: string, enum: [ARTICLE, PHOTO, SHOP_ORDER] }
+        sourceId: { type: integer, format: int64 }
+        sourceTitle: { type: string }
+        commentId: { type: integer, format: int64, nullable: true }
+        content: { type: string, description: 评论或回复的具体文字，点赞消息为空 }
+        read: { type: boolean }
+        createTime: { type: string, format: date-time }
+    MembershipPlan:
+      type: object
+      required: [id, planCode, displayName, description, durationDays, entitlements, sortOrder]
+      properties:
+        id: { type: integer, format: int64 }
+        planCode: { type: string, example: COMPANION_MONTHLY }
+        displayName: { type: string, example: 陪伴会员 }
+        description: { type: string }
+        durationDays: { type: integer, minimum: 1 }
+        entitlements:
+          type: array
+          items: { type: string }
+        sortOrder: { type: integer }
+    MembershipOverview:
+      type: object
+      required: [planCode, displayName, free, entitlements]
+      properties:
+        planCode: { type: string, example: FREE }
+        displayName: { type: string, example: 基础伙伴 }
+        free: { type: boolean }
+        startTime: { type: string, format: date-time, nullable: true }
+        endTime: { type: string, format: date-time, nullable: true }
+        entitlements:
+          type: array
+          items: { type: string }
+    GameScore:
+      type: object
+      required: [id, userId, username, gameCode, score, durationSeconds, createTime]
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        username: { type: string }
+        gameCode: { type: string }
+        score: { type: integer }
+        durationSeconds: { type: integer }
+        createTime: { type: string, format: date-time }
+    SubmitGameScoreRequest:
+      type: object
+      required: [gameCode, score, durationSeconds]
+      properties:
+        gameCode: { type: string, enum: [FLAPPY, MEMORY, REACTION, WHACK, CATCH], example: FLAPPY }
+        score: { type: integer, minimum: 0, maximum: 9999 }
+        durationSeconds: { type: integer, minimum: 1, maximum: 3600 }
+    UpdateGameConfigRequest:
+      type: object
+      required: [displayName, enabled, gravity, jumpStrength, obstacleSpeed, gapSize]
+      properties:
+        displayName: { type: string, maxLength: 64 }
+        description: { type: string, maxLength: 255 }
+        enabled: { type: boolean }
+        gravity: { type: integer, minimum: 10, maximum: 100 }
+        jumpStrength: { type: integer, minimum: 30, maximum: 160 }
+        obstacleSpeed: { type: integer, minimum: 1, maximum: 10 }
+        gapSize: { type: integer, minimum: 100, maximum: 260 }
+    SaveCommentRequest:
+      type: object
+      required: [source, type, commentContent]
+      properties:
+        source:
+          type: integer
+          format: int64
+        type:
+          $ref: "#/components/schemas/CommentType"
+        parentCommentId:
+          type: integer
+          format: int64
+          nullable: true
+        parentUserId:
+          type: integer
+          format: int64
+          nullable: true
+        floorCommentId:
+          type: integer
+          format: int64
+          nullable: true
+        commentContent:
+          type: string
+        commentInfo:
+          type: string
+          nullable: true
+    UpdatePhotoAuditRequest:
+      type: object
+      required: [auditStatus, visibleStatus]
+      properties:
+        auditStatus:
+          $ref: "#/components/schemas/PhotoAuditStatus"
+        visibleStatus:
+          type: boolean

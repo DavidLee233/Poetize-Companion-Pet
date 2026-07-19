@@ -3,6 +3,8 @@ package com.companion.server.engagement;
 import com.companion.server.api.ApiException;
 import com.companion.server.article.ArticleRepository;
 import com.companion.server.comment.CommentRepository;
+import com.companion.server.photo.PhotoWallRepository;
+import com.companion.server.notification.NotificationService;
 import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Service;
@@ -17,20 +19,36 @@ public class InteractionService {
     private final InteractionRepository interactionRepository;
     private final ArticleRepository articleRepository;
     private final CommentRepository commentRepository;
+    private final PhotoWallRepository photoWallRepository;
+    private final NotificationService notificationService;
 
     public InteractionService(
             InteractionRepository interactionRepository,
             ArticleRepository articleRepository,
-            CommentRepository commentRepository) {
+            CommentRepository commentRepository,
+            PhotoWallRepository photoWallRepository,
+            NotificationService notificationService) {
         this.interactionRepository = interactionRepository;
         this.articleRepository = articleRepository;
         this.commentRepository = commentRepository;
+        this.photoWallRepository = photoWallRepository;
+        this.notificationService = notificationService;
     }
 
     @Transactional
     public ToggleLikeResponse toggleArticleLike(Long articleId, Long userId) {
-        ensureArticleExists(articleId);
-        return interactionRepository.toggleArticleLike(articleId, userId);
+        var article = articleRepository.findById(articleId).orElseThrow(() -> new ApiException("文章不存在"));
+        ToggleLikeResponse result = interactionRepository.toggleArticleLike(articleId, userId);
+        notificationService.syncLike(result.liked(), article.userId(), userId, "ARTICLE", articleId, article.articleTitle());
+        return result;
+    }
+
+    @Transactional
+    public ToggleLikeResponse togglePhotoLike(Long photoId, Long userId) {
+        var photo = ensurePhotoPublic(photoId);
+        ToggleLikeResponse result = interactionRepository.togglePhotoLike(photoId, userId);
+        notificationService.syncLike(result.liked(), photo.userId(), userId, "PHOTO", photoId, photo.photoName());
+        return result;
     }
 
     @Transactional
@@ -52,8 +70,20 @@ public class InteractionService {
         return interactionRepository.hasArticleLike(articleId, userId);
     }
 
+    public boolean hasPhotoLike(Long photoId, Long userId) {
+        return interactionRepository.hasPhotoLike(photoId, userId);
+    }
+
     public boolean hasCommentLike(Long commentId, Long userId) {
         return interactionRepository.hasCommentLike(commentId, userId);
+    }
+
+    public int countPhotoLikes(Long photoId) {
+        return interactionRepository.countPhotoLikes(photoId);
+    }
+
+    public void deletePhotoLikes(Long photoId) {
+        interactionRepository.deletePhotoLikes(photoId);
     }
 
     public List<ArticleReactionSummary> listArticleReactions(Long articleId, Long userId) {
@@ -64,6 +94,15 @@ public class InteractionService {
         if (articleRepository.findById(articleId).isEmpty()) {
             throw new ApiException("文章不存在");
         }
+    }
+
+    private com.companion.server.photo.PhotoWallEntity ensurePhotoPublic(Long photoId) {
+        var photo = photoWallRepository.findById(photoId)
+                .orElseThrow(() -> new ApiException("照片不存在"));
+        if (!"APPROVED".equalsIgnoreCase(photo.auditStatus()) || !Boolean.TRUE.equals(photo.visibleStatus())) {
+            throw new ApiException("当前照片暂不可点赞");
+        }
+        return photo;
     }
 
     private String normalizeReactionType(String reactionType) {

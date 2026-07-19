@@ -4,13 +4,16 @@ import {
   createSort,
   deleteBossComment,
   deleteLabel,
+  deletePhotoWall,
   deleteSort,
   fetchBossArticles,
   fetchBossComments,
   fetchCategoryBundle,
+  fetchPhotoWall,
   fetchUsers,
-  updateLabel,
   updateBossArticleStatus,
+  updateLabel,
+  updatePhotoAudit,
   updateSort,
   updateUserLevel,
   updateUserStatus,
@@ -25,11 +28,14 @@ export function useAdminData() {
     articleTotal: 0,
     comments: [],
     commentTotal: 0,
+    photos: [],
+    photoTotal: 0,
     sorts: [],
     labels: [],
     loadingUsers: false,
     loadingArticles: false,
     loadingComments: false,
+    loadingPhotos: false,
     loadingCategories: false
   });
 
@@ -66,6 +72,17 @@ export function useAdminData() {
     }
   }
 
+  async function loadPhotos(params = { page: 1, size: 12 }) {
+    state.loadingPhotos = true;
+    try {
+      const data = await fetchPhotoWall(params);
+      state.photos = data.records;
+      state.photoTotal = data.total;
+    } finally {
+      state.loadingPhotos = false;
+    }
+  }
+
   async function loadCategories() {
     state.loadingCategories = true;
     try {
@@ -91,6 +108,14 @@ export function useAdminData() {
 
   async function changeArticleStatus(id, payload) {
     await updateBossArticleStatus(id, payload);
+  }
+
+  async function changePhotoAudit(id, payload) {
+    await updatePhotoAudit(id, payload);
+  }
+
+  async function removePhoto(id) {
+    await deletePhotoWall(id);
   }
 
   async function removeComment(id) {
@@ -128,11 +153,14 @@ export function useAdminData() {
     loadUsers,
     loadArticles,
     loadComments,
+    loadPhotos,
     loadCategories,
     changeUserStatus,
     changeUserType,
     changeUserLevel,
     changeArticleStatus,
+    changePhotoAudit,
+    removePhoto,
     removeComment,
     saveSort,
     removeSort,

@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AdminService {
 
+    public static final String DEFAULT_RESET_PASSWORD = "123456";
+
     private final UserService userService;
     private final UserRepository userRepository;
     private final AdminUserRepository adminUserRepository;
@@ -78,6 +80,14 @@ public class AdminService {
                 request.userId(), request.username(), request.email(), request.phoneNumber());
         return adminUserRepository.findById(request.userId())
                 .orElseThrow(() -> new ApiException("用户不存在"));
+    }
+
+    public void updateUserPassword(AdminUpdateUserPasswordRequest request) {
+        userService.updatePasswordAsAdmin(request.userId(), request.newPassword());
+    }
+
+    public void resetUserPassword(Long userId) {
+        userService.updatePasswordAsAdmin(userId, DEFAULT_RESET_PASSWORD);
     }
 
     public PageResponse<ArticleSummary> listUserArticles(AdminArticleQuery query, Long currentUserId) {

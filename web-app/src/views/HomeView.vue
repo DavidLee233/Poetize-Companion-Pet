@@ -1,19 +1,20 @@
 <template>
   <div class="home-view">
     <header class="hero-card">
-      <div class="hero-copy">
-        <p class="eyebrow">Companion Web</p>
-        <h1>陪伴型社区前台</h1>
-        <p class="description">
-          这里已经接入真实文章、分类、评论和登录能力。点击任意文章会进入独立详情页，后续照片墙、音乐和宠物模块会继续在这一套站点体验上展开。
-        </p>
+      <div class="search-copy">
+        <p class="eyebrow">ARTICLE DISCOVERY</p>
+        <h1>寻找感兴趣的文章</h1>
+        <p class="description">输入标题、作者或正文关键词，从社区文章中快速查找。</p>
       </div>
-
-      <div class="hero-stats">
-        <div v-for="item in stats" :key="item.title" class="stat-item">
-          <strong>{{ item.title }}</strong>
-          <span>{{ item.value }}</span>
-        </div>
+      <div class="search-row">
+        <el-input v-model="searchKeyword" size="large" clearable placeholder="搜索文章标题、作者或内容" @keyup.enter="searchArticles" @clear="searchArticles">
+          <template #prepend>🔎</template>
+        </el-input>
+        <el-button type="primary" size="large" :loading="loadingArticles" @click="searchArticles">搜索文章</el-button>
+      </div>
+      <div v-if="activeSearch" class="search-result-tip">
+        <span>正在显示“{{ activeSearch }}”的搜索结果，共 {{ articlePage.total }} 篇</span>
+        <el-button link type="primary" @click="clearSearch">清除搜索</el-button>
       </div>
     </header>
 
@@ -84,12 +85,13 @@
         </div>
       </el-card>
     </section>
+
   </div>
 </template>
 
 <script setup>
 import { ElMessage } from "element-plus";
-import { computed, onMounted, reactive, ref } from "vue";
+import { onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { fetchArticles, fetchSortInfo } from "../api/app";
 
@@ -97,19 +99,13 @@ const router = useRouter();
 const articles = ref([]);
 const sortInfo = ref([]);
 const loadingArticles = ref(false);
-
+const searchKeyword = ref("");
+const activeSearch = ref("");
 const articlePage = reactive({
   page: 1,
   size: 12,
   total: 0
 });
-
-const stats = computed(() => [
-  { title: "前端栈", value: "Vue 3 + Element Plus" },
-  { title: "文章总数", value: `${articlePage.total} 篇` },
-  { title: "当前页文章", value: `${articles.value.length} 篇` },
-  { title: "分类数量", value: `${sortInfo.value.length} 个` }
-]);
 
 async function loadArticles(page = articlePage.page) {
   loadingArticles.value = true;
@@ -117,7 +113,8 @@ async function loadArticles(page = articlePage.page) {
   try {
     const data = await fetchArticles({
       page: articlePage.page,
-      size: articlePage.size
+      size: articlePage.size,
+      search: activeSearch.value || undefined
     });
     articles.value = data.records;
     articlePage.total = data.total;
@@ -126,6 +123,17 @@ async function loadArticles(page = articlePage.page) {
   } finally {
     loadingArticles.value = false;
   }
+}
+
+function searchArticles() {
+  activeSearch.value = searchKeyword.value.trim();
+  loadArticles(1);
+}
+
+function clearSearch() {
+  searchKeyword.value = "";
+  activeSearch.value = "";
+  loadArticles(1);
 }
 
 async function loadSorts() {
@@ -157,15 +165,13 @@ onMounted(async () => {
 }
 
 .hero-card {
-  padding: 36px;
+  padding: 30px 36px;
   border-radius: 28px;
   background: rgba(255, 255, 255, 0.88);
   box-shadow: 0 24px 60px rgba(88, 98, 122, 0.12);
 }
 
-.hero-copy {
-  max-width: 860px;
-}
+.search-copy { max-width: 820px; }
 
 .eyebrow {
   margin: 0 0 12px;
@@ -176,33 +182,19 @@ onMounted(async () => {
 
 h1 {
   margin: 0;
-  font-size: clamp(34px, 5vw, 56px);
+  font-size: clamp(28px, 4vw, 44px);
   line-height: 1.05;
 }
 
 .description {
-  margin: 18px 0 0;
-  font-size: 18px;
+  margin: 12px 0 0;
+  font-size: 16px;
   line-height: 1.75;
   color: #475569;
 }
 
-.hero-stats {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  margin-top: 28px;
-}
-
-.stat-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 18px;
-  border-radius: 20px;
-  background: #fffdf9;
-  border: 1px solid rgba(180, 83, 9, 0.12);
-}
+.search-row { display: grid; grid-template-columns: minmax(260px,1fr) auto; gap: 12px; margin-top: 24px; }
+.search-result-tip { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 14px; padding: 10px 14px; border-radius: 12px; color: #7c4a2d; background: #fff7ed; }
 
 .content-grid {
   display: grid;
@@ -270,5 +262,10 @@ h1 {
     justify-content: flex-start;
     overflow-x: auto;
   }
+
+  .search-row { grid-template-columns: 1fr auto; }
+
 }
+
+@media (max-width: 560px) { .hero-card { padding: 24px 20px; }.search-row { grid-template-columns: 1fr; } }
 </style>

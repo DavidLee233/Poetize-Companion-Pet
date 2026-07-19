@@ -222,12 +222,12 @@ public class ArticleRepository {
             where.append(" and a.recommend_status = true");
         }
         if (StringUtils.hasText(query.search())) {
-            where.append(" and (a.article_title like :keyword or a.article_content like :keyword)");
+            where.append(" and (a.article_title like :keyword or a.article_content like :keyword or u.username like :keyword)");
             parameters.addValue("keyword", "%" + query.search().trim() + "%");
         }
 
         Long total = jdbcTemplate.queryForObject(
-                "select count(1) from blog_article a " + where,
+                "select count(1) from blog_article a left join app_user u on u.id = a.user_id " + where,
                 parameters,
                 Long.class);
 
